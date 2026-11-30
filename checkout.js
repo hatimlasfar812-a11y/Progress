@@ -933,7 +933,19 @@ if (placeOrderBtn) {
       finishOrder(orderId);
 
     } catch (err) {
-      console.error("Checkout Error:", err);
+  console.error("CHECKOUT ERROR DETAILS:", {
+    code: err?.code,
+    message: err?.message,
+    uid: user?.uid,
+    orderId,
+    restaurantId: restId,
+    subtotal: orderData?.subtotal,
+    deliveryFee: orderData?.deliveryFee,
+    serviceFee: orderData?.serviceFee,
+    total: orderData?.total,
+    orderType: orderData?.orderType,
+    status: orderData?.status
+  });
 
       /* -----------------------------------
          CHECK IF ORDER WAS ALREADY SAVED
