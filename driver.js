@@ -935,18 +935,22 @@ window.updateOrderStatus = async function(orderId, newStatus) {
     if (newStatus === 'delivered') updateData.deliveredAt = now;
 
     if (newStatus === 'delivered') {
-      await runTransaction(db, async (tx) => {
-        const oSnap = await tx.get(orderRef);
-        if (!oSnap.exists() || oSnap.data().driverId !== state.driverData.id) throw new Error("Unauthorized");
-        
-        tx.update(orderRef, updateData);
-        tx.update(driverRef, { currentOrderId: null, status: "online", updatedAt: now });
-      });
-      state.driverData.currentOrderId = null;
-      state.driverData.status = "online";
-      showToast("تم توصيل الطلب بنجاح! 🎉");
-      window.goToView("view-home");
-    } else {
+  await runTransaction(db, async (tx) => {
+    // ✅ إصلاح: يجب قراءة وثيقة الطلب ووثيقة السائق قبل تحديثهما
+    const oSnap = await tx.get(orderRef);
+    const dSnap = await tx.get(driverRef);
+    
+    if (!oSnap.exists() || oSnap.data().driverId !== state.driverData.id) throw new Error("Unauthorized");
+    if (!dSnap.exists()) throw new Error("DriverNotFound");
+    
+    tx.update(orderRef, updateData);
+    tx.update(driverRef, { currentOrderId: null, status: "online", updatedAt: now });
+  });
+  state.driverData.currentOrderId = null;
+  state.driverData.status = "online";
+  showToast("تم توصيل الطلب بنجاح! 🎉");
+  window.goToView("view-home");
+} else {
       await updateDoc(orderRef, updateData);
       showToast("تم تحديث حالة الطلب بنجاح");
       const orderIndex = state.activeOrders.findIndex(o => o.id === orderId);
