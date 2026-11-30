@@ -666,17 +666,6 @@ function buildOrderData({
 
     dispatchStatus: "not_started",
 
-    /* -------------------------------------
-       DRIVER — LEGACY FIELDS PRESERVED
-    ------------------------------------- */
-
-    driverId: null,
-
-    offeredTo: null,
-
-    offerExpiresAt: null,
-
-    driverLocation: null,
 
     /* -------------------------------------
        ORDER CREATOR
