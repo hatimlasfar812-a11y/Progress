@@ -258,15 +258,15 @@ $("logoutBtn")?.addEventListener("click", async () => {
   showToast("تم تسجيل الخروج");
 });
 function cleanupAll() {
-  stopHeartbeatAndGPS(); stopOfferSound(); stopOfferTimer();
+  if (state.heartbeatInterval) clearInterval(state.heartbeatInterval);
+  if (state.gpsInterval) clearInterval(state.gpsInterval);
+  stopOfferSound();
+  if (state.offerTimer) clearInterval(state.offerTimer);
   state.unsubscribers.forEach(fn => { try { fn(); } catch (_) {} }); state.unsubscribers = [];
   state.orderUnsubs.forEach(fn => { try { fn(); } catch (_) {} }); state.orderUnsubs = [];
   if (state.map) { try { state.map.remove(); } catch (_) {} state.map = null; }
-  state.driverMarker = null; state.customerMarker = null; state.restaurantMarker = null;
   state.currentOffer = null; state.driverData = null; state.user = null;
-  state.activeOrders = []; state.offerDocs = []; state.historyOrders = [];
-  state.dismissed.clear(); state.isProcessing = false; state.backgroundWrites.clear();
-  state.backgroundWritesLocked = false;
+  state.activeOrders = []; state.offerDocs = []; state.historyOrders = []; state.dismissed.clear();
 }
 
 /* ===================== AUTH ===================== */
@@ -556,26 +556,14 @@ async function releaseExpiredOfferIfMine(orderId) {
 
 /* ===================== REJECT OFFER ===================== */
 window.submitRejectOffer = async function () {
-  const order = state.currentOffer;
-  if (!order || !state.driverData) return;
-  const reason = $("rejectReasonSelect")?.value || "other";
-  const notes = $("rejectReasonNotes")?.value?.trim() || "";
+  const order = state.currentOffer; if (!order || !state.driverData) return;
   try {
     await updateDoc(doc(db, "orders", order.id), {
-      rejectedBy: arrayUnion(state.driverData.id),
-      lastRejectReason: reason,
-      lastRejectNotes: notes,
-      updatedAt: serverTimestamp()
+      rejectedBy: arrayUnion(state.driverData.id), lastRejectReason: $("rejectReasonSelect")?.value || "other", updatedAt: serverTimestamp()
     });
-    state.dismissed.add(order.id);
-    state.offerDocs = state.offerDocs.filter(o => o.id !== order.id);
-    $("rejectReasonModal")?.classList.add("hidden");
-    showToast("تم رفض العرض");
-    hideOffer();
-  } catch (err) {
-    console.error("Reject offer error:", err);
-    showToast("تعذر رفض العرض", "error");
-  }
+    state.dismissed.add(order.id); state.offerDocs = state.offerDocs.filter(o => o.id !== order.id);
+    $("rejectReasonModal")?.classList.add("hidden"); hideOffer(); showToast("تم الرفض");
+  } catch (err) { showToast("تعذر الرفض", "error"); }
 };
 
 /* ===================== ACCEPT OFFER ===================== */
@@ -609,88 +597,39 @@ function translateAcceptError(err) {
 async function acceptCurrentOffer() {
   if (!state.currentOffer || state.isProcessing || !state.driverData || isDriverSuspended()) return;
   const selected = state.currentOffer; const driverId = state.driverData.id;
-  state.isProcessing = true; state.backgroundWritesLocked = true;
+  state.isProcessing = true;
+  
   const acceptBtn = $("acceptOfferBtn");
-  if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = "جاري قبول الطلب..."; }
-  stopHeartbeatAndGPS();
-  const MAX_RETRIES = 2;
-  let lastError = null;
+  if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = "جاري القبول..."; }
+  if (state.heartbeatInterval) clearInterval(state.heartbeatInterval);
 
   try {
-    await waitForBackgroundWrites();
-    const orderRef = doc(db, "orders", selected.id);
-    const driverRef = doc(db, "drivers", driverId);
+    await runTransaction(db, async tx => {
+      const orderSnap = await tx.get(doc(db, "orders", selected.id));
+      const driverSnap = await tx.get(doc(db, "drivers", driverId));
+      if (!orderSnap.exists() || !driverSnap.exists()) throw new Error("البيانات غير موجودة");
+      
+      const order = orderSnap.data(); const driver = driverSnap.data();
+      if (driver.currentOrderId && driver.currentOrderId !== selected.id) throw new Error("لديك طلب نشط");
+      if (order.status !== "searching_driver") throw new Error("الطلب لم يعد متاحاً");
+      if (order.offeredTo !== driverId) throw new Error("العرض ليس لك");
+      
+      const expiry = toDate(order.offerExpiresAt);
+      if (!expiry || expiry.getTime() <= Date.now()) throw new Error("انتهت صلاحية العرض");
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      try {
-        await runTransaction(db, async tx => {
-          const orderSnap = await tx.get(orderRef);
-          const driverSnap = await tx.get(driverRef);
-          if (!orderSnap.exists()) throw mkErr("ORDER_MISSING");
-          if (!driverSnap.exists()) throw mkErr("DRIVER_MISSING");
-          const order = orderSnap.data(); const driver = driverSnap.data();
+      tx.update(doc(db, "orders", selected.id), { status: "assigned", driverId, driverName: driver.name || "سائق", offeredTo: null, assignedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      tx.update(doc(db, "drivers", driverId), { status: "online_busy", currentOrderId: selected.id, updatedAt: serverTimestamp() });
+    });
 
-          if (driver.adminStatus === "banned") throw mkErr("DRIVER_SUSPENDED");
-          if (driver.adminStatus === "suspended_temp") {
-            const until = toDate(driver.suspendedUntil);
-            if (!until || until.getTime() > Date.now()) throw mkErr("DRIVER_SUSPENDED");
-          }
-          if (driver.currentOrderId && driver.currentOrderId !== selected.id) throw mkErr("DRIVER_BUSY");
-          if (!["online", "online_busy"].includes(driver.status)) throw mkErr("DRIVER_NOT_ONLINE");
-
-          if (order.status !== "searching_driver") throw mkErr("ORDER_NOT_AVAILABLE");
-          if (order.offeredTo !== driverId) throw mkErr("ORDER_NOT_YOURS");
-
-          const expiry = toDate(order.offerExpiresAt);
-          if (!expiry) throw mkErr("OFFER_NO_EXPIRY");
-          if (expiry.getTime() <= Date.now()) throw mkErr("OFFER_EXPIRED");
-
-          tx.update(orderRef, {
-            status: "assigned",
-            driverId: driverId,
-            driverName: driver.name || "سائق",
-            offeredTo: null,
-            assignedAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          tx.update(driverRef, {
-            status: "online_busy",
-            currentOrderId: selected.id,
-            updatedAt: serverTimestamp()
-          });
-        });
-        lastError = null; break;
-      } catch (err) {
-        lastError = err;
-        if (attempt < MAX_RETRIES && isRetryableAcceptError(err)) {
-          await delay(500 * (attempt + 1));
-          continue;
-        }
-        throw err;
-      }
-    }
-    if (lastError) throw lastError;
-
-    state.driverData.status = "online_busy";
-    state.driverData.currentOrderId = selected.id;
-    state.activeOrders = [
-      { ...selected, status: "assigned", driverId, offeredTo: null, driverName: state.driverData.name || "سائق" },
-      ...state.activeOrders.filter(o => o.id !== selected.id)
-    ];
+    state.driverData.status = "online_busy"; state.driverData.currentOrderId = selected.id;
     state.offerDocs = state.offerDocs.filter(o => o.id !== selected.id);
-    stopOfferSound(); stopOfferTimer(); state.currentOffer = null;
-    setupOnlineToggle(); renderActiveOrders(state.activeOrders);
-    window.goToView("view-orders-active"); showToast("تم قبول الطلب بنجاح");
-
+    hideOffer(); showToast("تم قبول الطلب بنجاح");
   } catch (err) {
-    console.error("ACCEPT ORDER ERROR:", err);
-    const { message, dismiss } = translateAcceptError(err);
-    showToast(message, "error");
-    if (dismiss) { state.dismissed.add(selected.id); releaseExpiredOfferIfMine(selected.id); hideOffer(); }
+    showToast(err.message || "تعذر قبول الطلب", "error");
+    state.dismissed.add(selected.id); hideOffer();
   } finally {
-    state.isProcessing = false; state.backgroundWritesLocked = false;
-    if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = "قبول الطلب"; }
-    if (state.driverData && ["online", "online_busy"].includes(state.driverData.status) && !isDriverSuspended()) startHeartbeatAndGPS();
+    state.isProcessing = false;
+    if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = "قبول"; }
   }
 }
 
