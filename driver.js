@@ -216,10 +216,18 @@ function requestDriverLocation() {
       const write = updateDoc(doc(db, "drivers", driverId), {
         location: { lat, lng }, locationUpdatedAt: serverTimestamp(), lastHeartbeat: serverTimestamp()
       });
-      try {
-        await trackBackgroundWrite(write);
-        if (state.driverData?.id === driverId) state.driverData.location = { lat, lng };
-      } catch (error) { console.warn("تعذر تحديث موقع السائق:", error); }
+     try {
+  await trackBackgroundWrite(write);
+  if (state.driverData?.id === driverId) state.driverData.location = { lat, lng };
+  
+  // ✅ إرسال الموقع لوثيقة الطلب النشط لكي تظهر الخريطة في تطبيق المطعم
+  if (state.driverData?.currentOrderId) {
+    updateDoc(doc(db, "orders", state.driverData.currentOrderId), {
+      driverLocation: { lat, lng },
+      driverLocationUpdatedAt: serverTimestamp()
+    }).catch(e => console.warn("Order GPS update failed", e));
+  }
+} catch (error) { console.warn("تعذر تحديث موقع السائق:", error); }
     },
     error => console.warn("GPS error:", error.message),
     { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
@@ -617,7 +625,8 @@ async function acceptCurrentOffer() {
       const expiry = toDate(order.offerExpiresAt);
       if (!expiry || expiry.getTime() <= Date.now()) throw new Error("انتهت صلاحية العرض");
 
-      tx.update(doc(db, "orders", selected.id), { status: "assigned", driverId, driverName: driver.name || "سائق", offeredTo: null, assignedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+     // ✅ إضافة driverPhone ليظهر في تطبيق المطعم
+tx.update(doc(db, "orders", selected.id), { status: "assigned", driverId, driverName: driver.name || "سائق", driverPhone: driver.phone || "", offeredTo: null, assignedAt: serverTimestamp(), updatedAt: serverTimestamp() });
       tx.update(doc(db, "drivers", driverId), { status: "online_busy", currentOrderId: selected.id, updatedAt: serverTimestamp() });
     });
 
