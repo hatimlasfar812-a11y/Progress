@@ -1105,3 +1105,15 @@ function applySavedTheme() {
   let dark = false; try { dark = localStorage.getItem("blinkDriverDark") === "1"; } catch (_) {}
   document.documentElement.toggleAttribute("data-theme", dark);
 }
+/* ===================== WAKE UP ON VISIBILITY ===================== */
+// ✅ إصلاح: تحديث حالة السائق فوراً عند فتح الشاشة أو العودة للتطبيق
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.driverData) {
+    if (["online", "online_busy"].includes(state.driverData.status)) {
+      // نتحقق من وجود الدوال قبل استدعائها لتجنب الأخطاء
+      if (typeof startHeartbeatAndGPS === "function") startHeartbeatAndGPS();
+      if (typeof requestDriverLocation === "function") requestDriverLocation();
+      if (typeof evaluateOffers === "function") evaluateOffers();
+    }
+  }
+});
