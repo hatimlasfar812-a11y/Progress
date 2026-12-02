@@ -50,7 +50,8 @@ function getPickupTitle(order) {
 }
 
 function getDeliveryLabel(order) {
-  return order.address || order.deliveryAddress || order.customerAddress || "عنوان غير محدد";
+  const a = order.delivery?.address || order.address || order.deliveryAddress || order.customerAddress;
+  return (typeof a === "string" && a.trim()) ? a : "عنوان غير محدد";
 }
 
 function getOrderTypeLabel(order) {
@@ -752,12 +753,13 @@ function validLatLng(v) {
 
 function orderCoords(o, type) {
   if (type === "restaurant") {
-    for (const x of [o.restaurantLocation, o.restaurantCoordinates, o.restaurant?.location]) {
+    for (const x of [o.restaurantLocation, o.restaurantCoordinates, o.restaurant?.location, o.pickup]) {
       const c = validLatLng(x); if (c) return c;
     }
     return null;
   }
   const direct = [
+    o.delivery, o.delivery?.location,
     o.customerLocation, o.deliveryLocation, o.deliveryCoordinates, o.customerCoordinates,
     o.destinationLocation, o.dropoffLocation, o.location, o.coordinates, o.addressLocation,
     o.address?.location, o.deliveryAddress?.location,
@@ -773,6 +775,9 @@ function orderCoords(o, type) {
   }
   return null;
 }
+
+
+
 async function getRestaurantCoords(order) {
   // الطلبات الخارجية: استخدام pickupLocation
   if (isExternalOrder(order)) {
@@ -883,6 +888,8 @@ function updateHomeSummary() {
 
   // 2) بيانات الطلب الحالي
   const current = (state.activeOrders || [])[0];
+    const statusLabels = { assigned: "في الطريق للمطعم", picked_up: "تم الاستلام", on_the_way: "في الطريق للزبون" };
+  setText("activeOrderStatus", current ? (statusLabels[current.status] || "قيد التنفيذ") : "—");
   if (current) {
     const amount = Number(current.pricing?.total ?? current.total ?? current.totalAmount ?? current.subtotal ?? 0) || 0;
     setHomeValue(["homeOrderRestaurant", "homeCurrentRestaurant", "activeOrderRestaurant"], "المطعم", getPickupLabel(current));
