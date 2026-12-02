@@ -202,13 +202,18 @@ function driverIsOnThisOrder() {
 
 /* ===== COORDS ===== */
 function getCustomerCoords() {
-  const lat = Number(orderData?.latitude ?? orderData?.customerLat ?? orderData?.location?.lat ?? orderData?.location?.latitude);
-  const lng = Number(orderData?.longitude ?? orderData?.customerLng ?? orderData?.location?.lng ?? orderData?.location?.longitude);
+  const d = orderData?.delivery;
+  const lat = Number(d?.latitude ?? d?.lat ?? orderData?.latitude ?? orderData?.customerLat ?? orderData?.location?.lat ?? orderData?.location?.latitude);
+  const lng = Number(d?.longitude ?? d?.lng ?? orderData?.longitude ?? orderData?.customerLng ?? orderData?.location?.lng ?? orderData?.location?.longitude);
   return validCoords(lat, lng) ? { lat, lng } : null;
 }
 
 function getPlaceCoords() {
-  return place && validCoords(place.lat, place.lng) ? { lat: place.lat, lng: place.lng } : null;
+  if (place && validCoords(place.lat, place.lng)) return { lat: place.lat, lng: place.lng };
+  const r = orderData?.restaurantLocation;
+  const lat = Number(r?.lat ?? r?.latitude);
+  const lng = Number(r?.lng ?? r?.longitude);
+  return validCoords(lat, lng) ? { lat, lng } : null;
 }
 
 /* ===== RESTAURANT / STORE (من قاعدة البيانات الحقيقية) ===== */
@@ -228,8 +233,7 @@ async function loadPlace() {
     const p = snap.data();
     place = {
       name: p.name || "",
-      lat: Number(p.lat ?? p.latitude),
-      lng: Number(p.lng ?? p.longitude),
+     
       deliveryTime: p.deliveryTime || ""
     };
   } catch (err) {
@@ -418,7 +422,7 @@ function renderPlace() {
 
 function renderAddress() {
   $("deliveryAddress").textContent =
-    orderData.address || orderData.deliveryAddress || orderData.customerAddress || "—";
+    orderData.delivery?.address || orderData.address || orderData.deliveryAddress || orderData.customerAddress || "—";
 }
 
 function renderDelivered() {
@@ -455,93 +459,59 @@ function triggerConfetti() {
   }
 }
 
-/* ===== MAP ===== */
-function pinIcon(cls, emoji) {
-  return L.divIcon({
-    className: "",
-    html: `<div class="${cls}"><span>${emoji}</span></div>`,
-    iconSize: [44, 44],
-    iconAnchor: [22, 44]
-  });
-}
-
-function upsertMarker(marker, pt, makeIcon, popupHtml, z = 0) {
-  if (!pt) {
-    if (marker) map.removeLayer(marker);
-    return null;
-  }
-  if (!marker) {
-    return L.marker([pt.lat, pt.lng], { icon: makeIcon(), zIndexOffset: z })
-      .addTo(map).bindPopup(popupHtml);
-  }
-  marker.setLatLng([pt.lat, pt.lng]);
-  return marker;
-}
+let mapCreated = false;
 
 function allPoints() {
   return [getCustomerCoords(), getPlaceCoords(), driverLoc].filter(Boolean);
 }
 
-// يعرض كل النقاط فوق الورقة السفلية (لا تغطيها)
-function fitAll(animate = true) {
-  if (!map) return;
-  const pts = allPoints();
-  if (!pts.length) return;
-
+// ارتفاع الجزء الذي تغطيه الورقة السفلية، حتى لا تختفي النقاط تحتها
+function mapPadding() {
   const sheetH = Math.min(bottomSheet.offsetHeight || 0, window.innerHeight * 0.6);
-  map.invalidateSize();
-  map.fitBounds(L.latLngBounds(pts.map(p => [p.lat, p.lng])), {
-    paddingTopLeft: [50, 30],
-    paddingBottomRight: [50, sheetH + 20],
-    maxZoom: 16,
-    animate
-  });
+  return { top: 30, left: 50, right: 50, bottom: sheetH + 20 };
+}
+
+function fitAll(animate = true) {
+  if (window.BlinkTrackingMap) window.BlinkTrackingMap.fit(animate);
+}
+
+function hideMapUi() {
+  mapEl.classList.add("hidden");
+  recenterBtn.classList.add("hidden");
+  document.body.classList.add("no-map");
 }
 
 function ensureMap() {
+  const customer = getCustomerCoords();
+  const placePt = getPlaceCoords();
   const pts = allPoints();
-
-  // لا خريطة بدون أي نقطة حقيقية (لا مواقع وهمية)
-  if (!pts.length || typeof L === "undefined") {
-    mapEl.classList.add("hidden");
-    recenterBtn.classList.add("hidden");
-    document.body.classList.add("no-map");
+  
+  // لا خريطة بدون أي نقطة حقيقية، وبدون مكتبة الخريطة
+  if (!pts.length || !window.maplibregl || !window.BlinkTrackingMap) {
+    if (window.BlinkTrackingMap) window.BlinkTrackingMap.destroy();
+    mapCreated = false;
+    hideMapUi();
     return;
   }
-
+  
   mapEl.classList.remove("hidden");
   recenterBtn.classList.remove("hidden");
   document.body.classList.remove("no-map");
-
-  if (!map) {
-    map = L.map("map", { zoomControl: false, attributionControl: true })
-      .setView([pts[0].lat, pts[0].lng], 15);
-
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      maxZoom: 19
-    }).addTo(map);
-
-    L.control.zoom({ position: "topright" }).addTo(map);
+  
+  if (!mapCreated) {
+    // تُنشأ الخريطة مرة واحدة فقط
+    mapCreated = window.BlinkTrackingMap.create("map", {
+      customer,
+      restaurant: placePt,
+      driver: driverLoc,
+      getPadding: mapPadding
+    });
+    if (!mapCreated) hideMapUi();
+    return;
   }
-
-  customerMarker = upsertMarker(customerMarker, getCustomerCoords(),
-    () => pinIcon("marker-home-pin", "🏠"), "🏠 موقع التوصيل");
-
-  placeMarker = upsertMarker(placeMarker, getPlaceCoords(),
-    () => pinIcon("marker-rest-pin", "🍽️"),
-    "🍽️ " + escapeHtml(place?.name || orderData?.restaurantName || "المطعم"));
-
-  driverMarker = upsertMarker(driverMarker, driverLoc,
-    () => pinIcon("marker-driver-pin", "🏍️"), "🏍️ السائق", 1000);
-
-  // نعيد ضبط العرض فقط عند ظهور/اختفاء نقطة (وليس مع كل حركة للسائق)
-  const sig = [getCustomerCoords(), getPlaceCoords(), driverLoc].map(p => (p ? 1 : 0)).join("");
-  if (sig !== fitSig) {
-    const first = fitSig === "";
-    fitSig = sig;
-    setTimeout(() => fitAll(!first), 200);
-  }
+  
+  // في الحالات التالية نحدّث النقاط فقط (السائق يتحرك بسلاسة)
+  window.BlinkTrackingMap.update({ customer, restaurant: placePt, driver: driverLoc });
 }
 
 recenterBtn.addEventListener("click", () => fitAll(true));
