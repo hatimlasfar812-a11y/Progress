@@ -207,30 +207,49 @@ function stopHeartbeatAndGPS() {
 function requestDriverLocation() {
   if (!state.driverData || isDriverSuspended() || !canWriteBackground() || !navigator.geolocation) return;
   const driverId = state.driverData.id;
+
   navigator.geolocation.getCurrentPosition(
-    async position => {
+    async (position) => {
       if (!state.driverData || state.driverData.id !== driverId || isDriverSuspended() || !canWriteBackground()) return;
-      const lat = position.coords.latitude, lng = position.coords.longitude;
+
+      const lat = position.coords.latitude;
+      const lng = position.coords.longitude;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
       state.currentLocation = [lat, lng];
       updateDriverMapMarker([lat, lng]);
-      const write = updateDoc(doc(db, "drivers", driverId), {
-        location: { lat, lng }, locationUpdatedAt: serverTimestamp(), lastHeartbeat: serverTimestamp()
-      });
-     try {
-  await trackBackgroundWrite(write);
-  if (state.driverData?.id === driverId) state.driverData.location = { lat, lng };
-  
-  // ✅ إرسال الموقع لوثيقة الطلب النشط لكي تظهر الخريطة في تطبيق المطعم
-if (state.driverData?.currentOrderId) {
-  updateDoc(doc(db, "orders", state.driverData.currentOrderId), {
-    driverLocation: { lat, lng },
-    driverLocationUpdatedAt: serverTimestamp(),
-    updatedAt: serverTimestamp() // ✅ إضافة هذا الحقل لضمان قبول التحديث
-  }).catch(e => console.warn("Order GPS update failed", e));
-}
-} catch (error) { console.warn("تعذر تحديث موقع السائق:", error); }
+
+      // 1) تحديث موقع السائق في وثيقة drivers
+      try {
+        await trackBackgroundWrite(updateDoc(doc(db, "drivers", driverId), {
+          location: { lat, lng },
+          locationUpdatedAt: serverTimestamp(),
+          lastHeartbeat: serverTimestamp()
+        }));
+        if (state.driverData?.id === driverId) state.driverData.location = { lat, lng };
+      } catch (error) {
+        console.warn("تعذر تحديث موقع السائق:", error);
+      }
+
+      // 2) ✅ إرسال الموقع لوثيقة الطلب النشط (حتى لو فشلت الخطوة 1)
+      const activeOrder = (state.activeOrders || []).find((o) =>
+        ["assigned", "picked_up", "on_the_way"].includes(o.status)
+      );
+      const orderId = activeOrder?.id || state.driverData?.currentOrderId;
+
+      if (orderId) {
+        try {
+          await trackBackgroundWrite(updateDoc(doc(db, "orders", orderId), {
+            driverLocation: { lat, lng },
+            driverLocationUpdatedAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          }));
+        } catch (error) {
+          console.warn("Order GPS update failed:", error);
+        }
+      }
     },
-    error => console.warn("GPS error:", error.message),
+    (error) => console.warn("GPS error:", error.message),
     { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 }
   );
 }
@@ -605,47 +624,67 @@ function translateAcceptError(err) {
 
 async function acceptCurrentOffer() {
   if (!state.currentOffer || state.isProcessing || !state.driverData || isDriverSuspended()) return;
-  const selected = state.currentOffer; const driverId = state.driverData.id;
+  const selected = state.currentOffer;
+  const driverId = state.driverData.id;
   state.isProcessing = true;
-  
+  let accepted = false;
+
   const acceptBtn = $("acceptOfferBtn");
   if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = "جاري القبول..."; }
-  if (state.heartbeatInterval) clearInterval(state.heartbeatInterval);
+
+  // ✅ نوقف النبض مؤقتاً ونصفّر المتغير ليُعاد تشغيله لاحقاً
+  if (state.heartbeatInterval) { clearInterval(state.heartbeatInterval); state.heartbeatInterval = null; }
 
   try {
-    await runTransaction(db, async tx => {
+    await runTransaction(db, async (tx) => {
       const orderSnap = await tx.get(doc(db, "orders", selected.id));
       const driverSnap = await tx.get(doc(db, "drivers", driverId));
       if (!orderSnap.exists() || !driverSnap.exists()) throw new Error("البيانات غير موجودة");
-      
-      const order = orderSnap.data(); const driver = driverSnap.data();
+
+      const order = orderSnap.data();
+      const driver = driverSnap.data();
       if (driver.currentOrderId && driver.currentOrderId !== selected.id) throw new Error("لديك طلب نشط");
       if (order.status !== "searching_driver") throw new Error("الطلب لم يعد متاحاً");
       if (order.offeredTo !== driverId) throw new Error("العرض ليس لك");
-      
+
       const expiry = toDate(order.offerExpiresAt);
       if (!expiry || expiry.getTime() <= Date.now()) throw new Error("انتهت صلاحية العرض");
 
-     // ✅ إضافة driverPhone ليظهر في تطبيق المطعم
-tx.update(doc(db, "orders", selected.id), { status: "assigned", driverId, driverName: driver.name || "سائق", driverPhone: driver.phone || "", offeredTo: null, assignedAt: serverTimestamp(), updatedAt: serverTimestamp() });
-      tx.update(doc(db, "drivers", driverId), { status: "online_busy", currentOrderId: selected.id, updatedAt: serverTimestamp() });
+      tx.update(doc(db, "orders", selected.id), {
+        status: "assigned",
+        driverId,
+        driverName: driver.name || "سائق",
+        driverPhone: driver.phone || state.user?.phoneNumber || "",
+        offeredTo: null,
+        assignedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      tx.update(doc(db, "drivers", driverId), {
+        status: "online_busy",
+        currentOrderId: selected.id,
+        updatedAt: serverTimestamp()
+      });
     });
 
-  state.driverData.status = "online_busy"; state.driverData.currentOrderId = selected.id;
-    state.offerDocs = state.offerDocs.filter(o => o.id !== selected.id);
-    hideOffer(); showToast("تم قبول الطلب بنجاح");
-    
-    // ✅ إرسال الموقع فوراً للمطعم بدلاً من الانتظار 30 ثانية
-    if (typeof requestDriverLocation === "function") requestDriverLocation();
+    state.driverData.status = "online_busy";
+    state.driverData.currentOrderId = selected.id;
+    state.offerDocs = state.offerDocs.filter((o) => o.id !== selected.id);
+    accepted = true;
+    hideOffer();
+    showToast("تم قبول الطلب بنجاح");
   } catch (err) {
     showToast(err.message || "تعذر قبول الطلب", "error");
-    state.dismissed.add(selected.id); hideOffer();
+    state.dismissed.add(selected.id);
+    hideOffer();
   } finally {
     state.isProcessing = false;
     if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = "قبول"; }
+
+    // ✅ بعد انتهاء المعالجة: أعد تشغيل النبض و GPS، وأرسل الموقع فوراً للمطعم
+    startHeartbeatAndGPS();
+    if (accepted) requestDriverLocation();
   }
 }
-
 /* ===================== MAP & ACTIVE ORDER WORKFLOW ===================== */
 function validLatLng(v) {
   if (!v || typeof v !== "object") return null;
