@@ -22,13 +22,15 @@ const state = {
   offerDocs: [], dismissed: new Set(),
   formsBound: false, activeOrdersSnapshotReady: false,
   previousAdminStatus: null,
-  backgroundWrites: new Set()
+  backgroundWrites: new Set(),
+  earningsPeriod: "today"
 };
 
 const $ = id => document.getElementById(id);
 const isDelivered = s => ["delivered", "تم التوصيل"].includes(s);
 const isCancelled = s => ["cancelled", "Cancelled", "rejected", "مرفوض", "ملغي"].includes(s);
 const isOfferEligible = s => s === "searching_driver";
+
 /* ===================== EXTERNAL ORDER HELPERS ===================== */
 function isExternalOrder(order) {
   if (!order) return false;
@@ -59,6 +61,56 @@ function getOrderTypeLabel(order) {
 
 function getDriverEarning(order) {
   return Number(order.driverFee ?? order.driverEarnings ?? order.deliveryFee ?? 0);
+}
+
+/* ===================== DISTANCE HELPERS ===================== */
+function haversineKm(a, b) {
+  const R = 6371, rad = x => x * Math.PI / 180;
+  const dLat = rad(b[0] - a[0]), dLng = rad(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+const routeCache = new Map();
+async function getRoadInfo(from, to) {
+  if (!from || !to) return null;
+  const key = `${from[0].toFixed(3)},${from[1].toFixed(3)}|${to[0].toFixed(3)},${to[1].toFixed(3)}`;
+  if (routeCache.has(key)) return routeCache.get(key);
+  let info = null;
+  try {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${from[1]},${from[0]};${to[1]},${to[0]}?overview=false`, { signal: ctrl.signal });
+    clearTimeout(t);
+    const rt = (await r.json()).routes?.[0];
+    if (rt) info = { km: rt.distance / 1000, min: Math.max(1, Math.round(rt.duration / 60)), approx: false };
+  } catch (_) {}
+  if (!info) { // احتياطي: خط مستقيم × 1.3
+    const km = haversineKm(from, to) * 1.3;
+    info = { km, min: Math.max(1, Math.round(km / 25 * 60)), approx: true };
+  }
+  routeCache.set(key, info);
+  return info;
+}
+function formatKm(km) { return km < 1 ? `${Math.round(km * 1000)} م` : `${km.toFixed(1)} كم`; }
+const fmtInfo = i => i ? `${i.approx ? "≈ " : ""}${formatKm(i.km)}` : "—";
+
+// تحديث المسافة إلى الوجهة تلقائياً عند تحرك السائق
+async function refreshDriverDistance() {
+  if (!state.currentLocation) return;
+  const els = document.querySelectorAll(".js-dist-target");
+  for (const el of els) {
+    const lat = parseFloat(el.dataset.lat), lng = parseFloat(el.dataset.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const info = await getRoadInfo(state.currentLocation, [lat, lng]);
+    if (info) el.textContent = `${fmtInfo(info)} • ${info.min} د`;
+  }
+}
+
+function waLink(phone) {
+  let p = String(phone || "").replace(/\D/g, "");
+  if (p.startsWith("00")) p = p.slice(2);
+  else if (p.startsWith("0")) p = "212" + p.slice(1);
+  return p ? `https://wa.me/${p}` : "";
 }
 
 function safeText(v, fb = "") { return v === null || v === undefined || v === "" ? fb : String(v); }
@@ -182,7 +234,7 @@ window.goToView = function (viewId) {
   document.querySelectorAll(`[data-target="${viewId}"]`).forEach(i => i.classList.add("active"));
   setText("headerTitle", headerTitles[viewId] || "Blink");
   closeSideMenu(); window.scrollTo(0, 0);
-  
+
   if (viewId === "view-orders-active" && state.map) setTimeout(() => state.map?.invalidateSize(), 300);
   if (viewId === "view-history") renderHistory();
   if (viewId === "view-earnings") renderEarnings();
@@ -210,7 +262,7 @@ function requestDriverLocation() {
 
   navigator.geolocation.getCurrentPosition(
     async (position) => {
-      if (!state.driverData || state.driverData.id !== driverId || isDriverSuspended() || !canWriteBackground()) return;
+    if (!state.driverData || state.driverData.id !== driverId || isDriverSuspended()) return;
 
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
@@ -218,6 +270,8 @@ function requestDriverLocation() {
 
       state.currentLocation = [lat, lng];
       updateDriverMapMarker([lat, lng]);
+      refreshDriverDistance();
+      if (!canWriteBackground()) return;
 
       // 1) تحديث موقع السائق في وثيقة drivers
       try {
@@ -231,7 +285,7 @@ function requestDriverLocation() {
         console.warn("تعذر تحديث موقع السائق:", error);
       }
 
-      // 2) ✅ إرسال الموقع لوثيقة الطلب النشط (حتى لو فشلت الخطوة 1)
+      // 2) إرسال الموقع لوثيقة الطلب النشط (حتى لو فشلت الخطوة 1)
       const activeOrder = (state.activeOrders || []).find((o) =>
         ["assigned", "picked_up", "on_the_way"].includes(o.status)
       );
@@ -389,13 +443,13 @@ function subscribeDriverSnapshot(driverId) {
     const prevOrderId = state.driverData?.currentOrderId;
     state.driverData = { id: snap.id, ...snap.data() };
     fillDriverProfile();
-    
-    // ✅ إصلاح تلقائي: التحقق من الطلب العالق
+
+    // إصلاح تلقائي: التحقق من الطلب العالق
     if (state.driverData.currentOrderId && !state.isProcessing) {
       try {
         const orderSnap = await getDoc(doc(db, "orders", state.driverData.currentOrderId));
         let isStale = false;
-        
+
         if (!orderSnap.exists()) {
           isStale = true; // الطلب محذوف من قاعدة البيانات
         } else {
@@ -405,7 +459,7 @@ function subscribeDriverSnapshot(driverId) {
             isStale = true;
           }
         }
-        
+
         if (isStale) {
           console.log("Auto-cleaning stale order:", state.driverData.currentOrderId);
           await updateDoc(doc(db, "drivers", driverId), {
@@ -419,7 +473,7 @@ function subscribeDriverSnapshot(driverId) {
         console.warn("Auto-cleanup check failed:", e);
       }
     }
-    
+
     if (isDriverSuspended()) stopHeartbeatAndGPS();
     else {
       const shouldRun = ["online", "online_busy"].includes(state.driverData.status);
@@ -460,29 +514,29 @@ function setupOrdersListeners() {
   if (!state.driverData) return;
   state.orderUnsubs.forEach(fn => { try { fn(); } catch (_) {} }); state.orderUnsubs = [];
   const id = state.driverData.id; if (!id) return;
-  
+
   const offersQ = query(collection(db, "orders"), where("offeredTo", "==", id));
   const driverQ = query(collection(db, "orders"), where("driverId", "==", id));
-  
+
   const u1 = onSnapshot(offersQ, snap => {
     state.offerDocs = snap.docs.map(x => ({ id: x.id, ...x.data() })).filter(o => isOfferEligible(o.status));
     evaluateOffers();
   }, error => console.error("Offers listener error:", error));
-  
+
   const u2 = onSnapshot(driverQ, snap => {
     const allDriverOrders = snap.docs.map(x => ({ id: x.id, ...x.data() }));
-    
+
     state.activeOrders = allDriverOrders.filter(o => !isDelivered(o.status) && !isCancelled(o.status));
     state.historyOrders = allDriverOrders
       .filter(o => isDelivered(o.status))
       .sort((a, b) => (b.deliveredAt?.toMillis?.() || 0) - (a.deliveredAt?.toMillis?.() || 0));
-      
+
     renderActiveOrders(state.activeOrders);
     renderHistory();
     renderEarnings();
-    
+
   }, error => console.error("Driver orders listener error:", error));
-  
+
   state.orderUnsubs.push(u1, u2);
 }
 
@@ -583,11 +637,13 @@ async function releaseExpiredOfferIfMine(orderId) {
 }
 
 /* ===================== REJECT OFFER ===================== */
-window.submitRejectOffer = async function () {
+window.submitRejectOffer = async function (reason = "other") {
   const order = state.currentOffer; if (!order || !state.driverData) return;
   try {
     await updateDoc(doc(db, "orders", order.id), {
-      rejectedBy: arrayUnion(state.driverData.id), lastRejectReason: $("rejectReasonSelect")?.value || "other", updatedAt: serverTimestamp()
+      rejectedBy: arrayUnion(state.driverData.id),
+      lastRejectReason: reason,
+      updatedAt: serverTimestamp()
     });
     state.dismissed.add(order.id); state.offerDocs = state.offerDocs.filter(o => o.id !== order.id);
     $("rejectReasonModal")?.classList.add("hidden"); hideOffer(); showToast("تم الرفض");
@@ -632,7 +688,7 @@ async function acceptCurrentOffer() {
   const acceptBtn = $("acceptOfferBtn");
   if (acceptBtn) { acceptBtn.disabled = true; acceptBtn.textContent = "جاري القبول..."; }
 
-  // ✅ نوقف النبض مؤقتاً ونصفّر المتغير ليُعاد تشغيله لاحقاً
+  // نوقف النبض مؤقتاً ونصفّر المتغير ليُعاد تشغيله لاحقاً
   if (state.heartbeatInterval) { clearInterval(state.heartbeatInterval); state.heartbeatInterval = null; }
 
   try {
@@ -680,11 +736,12 @@ async function acceptCurrentOffer() {
     state.isProcessing = false;
     if (acceptBtn) { acceptBtn.disabled = false; acceptBtn.textContent = "قبول"; }
 
-    // ✅ بعد انتهاء المعالجة: أعد تشغيل النبض و GPS، وأرسل الموقع فوراً للمطعم
+    // بعد انتهاء المعالجة: أعد تشغيل النبض و GPS، وأرسل الموقع فوراً للمطعم
     startHeartbeatAndGPS();
     if (accepted) requestDriverLocation();
   }
 }
+
 /* ===================== MAP & ACTIVE ORDER WORKFLOW ===================== */
 function validLatLng(v) {
   if (!v || typeof v !== "object") return null;
@@ -694,8 +751,26 @@ function validLatLng(v) {
 }
 
 function orderCoords(o, type) {
-  const c = type === "restaurant" ? [o.restaurantLocation, o.restaurantCoordinates, o.restaurant?.location] : [o.customerLocation, o.deliveryLocation, { lat: o.latitude, lng: o.longitude }];
-  for (const x of c) { const coords = validLatLng(x); if (coords) return coords; }
+  if (type === "restaurant") {
+    for (const x of [o.restaurantLocation, o.restaurantCoordinates, o.restaurant?.location]) {
+      const c = validLatLng(x); if (c) return c;
+    }
+    return null;
+  }
+  const direct = [
+    o.customerLocation, o.deliveryLocation, o.deliveryCoordinates, o.customerCoordinates,
+    o.destinationLocation, o.dropoffLocation, o.location, o.coordinates, o.addressLocation,
+    o.address?.location, o.deliveryAddress?.location,
+    { lat: o.latitude, lng: o.longitude }, { lat: o.lat, lng: o.lng }
+  ];
+  for (const x of direct) { const c = validLatLng(x); if (c) return c; }
+  // بحث تلقائي في أي حقل اسمه يشبه موقع أو إحداثيات
+  for (const [k, v] of Object.entries(o)) {
+    if (/restaurant|pickup|driver/i.test(k)) continue;
+    if (v && typeof v === "object" && /loc|coord|geo|lat/i.test(k)) {
+      const c = validLatLng(v); if (c) return c;
+    }
+  }
   return null;
 }
 async function getRestaurantCoords(order) {
@@ -733,11 +808,11 @@ async function getRestaurantDetails(order) {
       phone: "" // لا نعرض هاتف العميل في بطاقة الاستلام
     };
   }
-  
+
   // الطلبات العادية
   let address = order.restaurantAddress || "";
   let phone = order.restaurantPhone || "";
-  
+
   if ((!address || !phone) && order.restaurantId) {
     try {
       const restSnap = await getDoc(doc(db, "restaurants", order.restaurantId));
@@ -748,7 +823,7 @@ async function getRestaurantDetails(order) {
       }
     } catch (e) { console.warn("Could not fetch restaurant details:", e); }
   }
-  
+
   return {
     address: address || "الموقع متاح على الخريطة",
     phone
@@ -766,26 +841,79 @@ function getNextStatus(current) {
   if (current === "picked_up" || current === "on_the_way") return "delivered";
   return null;
 }
+
+/* ===================== HOME SUMMARY (الصفحة الرئيسية) ===================== */
+// تضع قيمة داخل عنصر: تجرب الـ id أولاً، وإذا لم تجده تبحث عنه بنص العنوان داخل الصفحة الرئيسية
+function setHomeValue(ids, labelText, value) {
+  let el = null;
+  for (const id of ids) { el = $(id); if (el) break; }
+
+  if (!el) {
+    const home = $("view-home");
+    if (home) {
+      const label = [...home.querySelectorAll("*")].find(
+        (n) => n.children.length === 0 && n.textContent.trim() === labelText
+      );
+      if (label) {
+        el = label.nextElementSibling || label.parentElement?.lastElementChild || null;
+        if (el === label) el = null;
+      }
+    }
+  }
+  if (el) el.textContent = value;
+}
+
+function updateHomeSummary() {
+  // 1) أرباح اليوم + عدد طلبات اليوم (نفس طريقة حساب صفحة الأرباح)
+  const todayStr = new Date().toDateString();
+  let todayEarnings = 0;
+  let todayCount = 0;
+
+  (state.historyOrders || []).forEach((o) => {
+    if (!o.deliveredAt) return;
+    const d = o.deliveredAt.toDate ? o.deliveredAt.toDate() : new Date(o.deliveredAt);
+    if (!Number.isNaN(d.getTime()) && d.toDateString() === todayStr) {
+      todayEarnings += getDriverEarning(o);
+      todayCount++;
+    }
+  });
+
+  setHomeValue(["homeEarnings", "homeTodayEarnings", "todayEarnings"], "أرباح اليوم", `DH ${todayEarnings.toFixed(2)}`);
+  setHomeValue(["homeOrders", "homeTodayOrders", "todayOrders"], "طلبات اليوم", String(todayCount));
+
+  // 2) بيانات الطلب الحالي
+  const current = (state.activeOrders || [])[0];
+  if (current) {
+    const amount = Number(current.pricing?.total ?? current.total ?? current.totalAmount ?? current.subtotal ?? 0) || 0;
+    setHomeValue(["homeOrderRestaurant", "homeCurrentRestaurant", "activeOrderRestaurant"], "المطعم", getPickupLabel(current));
+    setHomeValue(["homeOrderTotal", "homeCurrentTotal", "activeOrderTotal"], "قيمة الطلب", `DH ${amount.toFixed(2)}`);
+  } else {
+    setHomeValue(["homeOrderRestaurant", "homeCurrentRestaurant", "activeOrderRestaurant"], "المطعم", "—");
+    setHomeValue(["homeOrderTotal", "homeCurrentTotal", "activeOrderTotal"], "قيمة الطلب", "DH 0.00");
+  }
+}
+
 async function renderActiveOrders(orders) {
-  const list = $("activeOrdersList"); 
+  updateHomeSummary(); // تحديث ملخص الصفحة الرئيسية
+  const list = $("activeOrdersList");
   const empty = $("homeEmptyState");
-  const summary = $("activeOrderSummary"); 
+  const summary = $("activeOrderSummary");
   const mapBox = $("map-container");
-  
+
   if (!orders.length) {
     if (list) list.innerHTML = `<div class="empty-state"><p>لا يوجد طلب نشط حالياً</p></div>`;
     empty?.classList.remove("hidden"); summary?.classList.add("hidden"); mapBox?.classList.add("hidden"); return;
   }
-  
+
   const first = orders[0];
   empty?.classList.add("hidden"); summary?.classList.remove("hidden"); mapBox?.classList.remove("hidden");
-  
+
   if (list) {
     let html = '';
     for (const o of orders) {
       const btnText = getActionButtonText(o.status, o);
       const nextStatus = getNextStatus(o.status);
-      
+
       const restCoords = await getRestaurantCoords(o);
       const restDetails = await getRestaurantDetails(o);
       const custCoords = orderCoords(o, "customer");
@@ -805,6 +933,18 @@ async function renderActiveOrders(orders) {
         navCoords = custCoords;
         navLabel = isExt ? "التوجه لنقطة التسليم" : "التوجه إلى الزبون";
       }
+
+      // المسافات (مسافة الطريق الحقيقية عبر OSRM)
+      const tripInfo = await getRoadInfo(restCoords, custCoords); // مطعم ← زبون
+     const myPos = state.currentLocation || (state.driverData?.location ? validLatLng(state.driverData.location) : null);
+const toTarget = (navCoords && myPos) ? await getRoadInfo(myPos, navCoords) : null; // أنت ← الوجهة
+      // الأرباح والمبلغ
+      const earning = getDriverEarning(o);
+      const orderTotal = Number(o.pricing?.total ?? o.total ?? o.totalAmount ?? 0) || 0;
+      const payRaw = String(o.paymentMethod || o.payment?.method || "").toLowerCase();
+      const isCash = ["cash", "cod", "نقدا", "نقداً"].includes(payRaw);
+      const earnHtml = `<div style="display:flex;justify-content:space-between;padding:12px;background:#ECFDF5;color:#047857;border-radius:12px;font-size:13px;margin-bottom:8px;"><span>أجرتك من هذا الطلب</span><strong>${earning.toFixed(2)} DH</strong></div>
+        ${isCash && orderTotal ? `<div style="display:flex;justify-content:space-between;padding:12px;background:#FEF3C7;color:#92400E;border-radius:12px;font-size:13px;"><span>💵 المبلغ المطلوب تحصيله</span><strong>${orderTotal.toFixed(2)} DH</strong></div>` : ''}`;
 
       const isPickedUp = o.status === 'picked_up' || o.status === 'on_the_way';
       const isDelivered = o.status === 'delivered';
@@ -829,12 +969,12 @@ async function renderActiveOrders(orders) {
 
       html += `
       <article class="driver-order-card" style="background: var(--surface); border-radius: 16px; padding: 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); margin-bottom: 16px;">
-        
+
         <!-- Progress Bar -->
         <div style="display:flex; justify-content:space-between; margin-bottom:24px; position:relative; padding: 0 10px;">
           <div style="position:absolute; top:12px; left:30px; right:30px; height:4px; background:#E5E7EB; z-index:1;"></div>
           <div style="position:absolute; top:12px; left:30px; right:${isDelivered ? '30px' : isPickedUp ? '50%' : 'calc(100% - 30px)'}; height:4px; background:var(--primary); z-index:2; transition:0.3s;"></div>
-          
+
           <div style="z-index:3; text-align:center; width:60px;">
             <div style="width:24px; height:24px; border-radius:50%; background:var(--primary); color:#fff; margin:0 auto 4px; display:flex; align-items:center; justify-content:center; font-size:12px;">✓</div>
             <span style="font-size:10px; font-weight:bold; color:var(--primary);">مقبول</span>
@@ -846,6 +986,26 @@ async function renderActiveOrders(orders) {
           <div style="z-index:3; text-align:center; width:60px;">
             <div style="width:24px; height:24px; border-radius:50%; background:${isDelivered ? 'var(--primary)' : '#E5E7EB'}; color:#fff; margin:0 auto 4px; display:flex; align-items:center; justify-content:center; font-size:12px;">${isDelivered ? '✓' : '3'}</div>
             <span style="font-size:10px; color:${isDelivered ? 'var(--primary)' : '#9CA3AF'}; font-weight:bold;">تسليم</span>
+          </div>
+        </div>
+
+        <!-- Trip Info -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:16px;">
+          <div style="background:#F0FDF4; border-radius:12px; padding:12px; text-align:center;">
+            <p style="margin:0 0 4px; font-size:11px; color:var(--text-secondary);">${isExt ? 'استلام ← تسليم' : 'مطعم ← زبون'}</p>
+            <strong style="font-size:16px; color:#059669;">${fmtInfo(tripInfo)}</strong>
+          </div>
+          <div style="background:#EFF6FF; border-radius:12px; padding:12px; text-align:center;">
+            <p style="margin:0 0 4px; font-size:11px; color:var(--text-secondary);">${o.status === 'assigned' ? 'المسافة إلى الاستلام' : 'المسافة إلى الزبون'}</p>
+            <strong class="js-dist-target" data-lat="${navCoords ? navCoords[0] : ''}" data-lng="${navCoords ? navCoords[1] : ''}" style="font-size:14px; color:#1D4ED8;">${toTarget ? fmtInfo(toTarget) + ' • ' + toTarget.min + ' د' : '—'}</strong>
+          </div>
+          <div style="background:#FFFBEB; border-radius:12px; padding:12px; text-align:center;">
+            <p style="margin:0 0 4px; font-size:11px; color:var(--text-secondary);">أرباحك</p>
+            <strong style="font-size:16px; color:#B45309;">${earning.toFixed(2)} DH</strong>
+          </div>
+          <div style="background:#F5F3FF; border-radius:12px; padding:12px; text-align:center;">
+            <p style="margin:0 0 4px; font-size:11px; color:var(--text-secondary);">قيمة الطلب</p>
+            <strong style="font-size:16px; color:#6D28D9;">${orderTotal.toFixed(2)} DH</strong>
           </div>
         </div>
 
@@ -874,22 +1034,25 @@ async function renderActiveOrders(orders) {
               <p style="margin:0; font-size:12px; color:var(--text-secondary);">${esc(deliveryLabel)}</p>
             </div>
             <div style="display:flex; gap:8px;">
-              ${o.customerPhone ? `<a href="tel:${o.customerPhone}" style="width:36px;height:36px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:flex;align-items:center;justify-content:center;"><i data-lucide="phone" style="width:16px;"></i></a>` : ''}
+              ${o.customerPhone ? `<a href="tel:${esc(o.customerPhone)}" style="width:36px;height:36px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:flex;align-items:center;justify-content:center;"><i data-lucide="phone" style="width:16px;"></i></a>` : ''}
+              ${o.customerPhone && waLink(o.customerPhone) ? `<a href="${waLink(o.customerPhone)}" target="_blank" rel="noopener" style="width:36px;height:36px;border-radius:50%;background:#DCFCE7;color:#16A34A;display:flex;align-items:center;justify-content:center;"><i data-lucide="message-circle" style="width:16px;"></i></a>` : ''}
             </div>
           </div>
           ${o.note ? `<div style="background:#FEF3C7; color:#92400E; padding:8px; border-radius:8px; font-size:12px; margin-top:8px;"><strong>ملاحظة:</strong> ${esc(o.note)}</div>` : ''}
         </div>` : ''}
 
+        ${earnHtml}
+
         <!-- Actions -->
         <div style="display: flex; gap: 8px; flex-direction: column; margin-top: 20px;">
           ${navCoords ? `
-          <button onclick="openNavigation(${navCoords[0]}, ${navCoords[1]})" 
+          <button onclick="openNavigation(${navCoords[0]}, ${navCoords[1]})"
                   style="width:100%; padding:14px; background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; border-radius:12px; font-weight:bold; font-size:15px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;">
             <i data-lucide="navigation"></i> ${navLabel} (Google Maps)
           </button>` : ''}
-          
+
           ${nextStatus ? `
-          <button onclick="updateOrderStatus('${o.id}', '${nextStatus}')" 
+          <button onclick="updateOrderStatus('${o.id}', '${nextStatus}')"
                   style="width:100%; padding:16px; background:var(--primary); color:#fff; border:none; border-radius:12px; font-weight:bold; font-size:16px; cursor:pointer; transition: 0.2s; box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);">
             ${btnText}
           </button>` : `
@@ -902,15 +1065,20 @@ async function renderActiveOrders(orders) {
     }
     list.innerHTML = html;
   }
-  
+
   drawOrderMap(first);
   window.lucide?.createIcons?.();
 }
 
 window.updateOrderStatus = async function(orderId, newStatus) {
   if (state.isProcessing) return;
+
+  // تأكيد قبل التنفيذ (قبل تفعيل isProcessing حتى لا يتجمد التطبيق عند الإلغاء)
+  const confirmMsg = newStatus === 'delivered' ? "هل سلّمت الطلب للزبون فعلاً؟" : "هل استلمت الطلب فعلاً؟";
+  if (!confirm(confirmMsg)) return;
+
   state.isProcessing = true;
-  
+
   document.querySelectorAll(`button[onclick*="updateOrderStatus('${orderId}'"]`).forEach(b => {
     b.disabled = true;
     b.style.opacity = "0.7";
@@ -920,28 +1088,28 @@ window.updateOrderStatus = async function(orderId, newStatus) {
     const orderRef = doc(db, "orders", orderId);
     const driverRef = doc(db, "drivers", state.driverData.id);
     const now = serverTimestamp();
-    
+
     let updateData = { status: newStatus, updatedAt: now };
     if (newStatus === 'picked_up') updateData.pickedUpAt = now;
     if (newStatus === 'delivered') updateData.deliveredAt = now;
 
     if (newStatus === 'delivered') {
-  await runTransaction(db, async (tx) => {
-    // ✅ إصلاح: يجب قراءة وثيقة الطلب ووثيقة السائق قبل تحديثهما
-    const oSnap = await tx.get(orderRef);
-    const dSnap = await tx.get(driverRef);
-    
-    if (!oSnap.exists() || oSnap.data().driverId !== state.driverData.id) throw new Error("Unauthorized");
-    if (!dSnap.exists()) throw new Error("DriverNotFound");
-    
-    tx.update(orderRef, updateData);
-    tx.update(driverRef, { currentOrderId: null, status: "online", updatedAt: now });
-  });
-  state.driverData.currentOrderId = null;
-  state.driverData.status = "online";
-  showToast("تم توصيل الطلب بنجاح! 🎉");
-  window.goToView("view-home");
-} else {
+      await runTransaction(db, async (tx) => {
+        // يجب قراءة وثيقة الطلب ووثيقة السائق قبل تحديثهما
+        const oSnap = await tx.get(orderRef);
+        const dSnap = await tx.get(driverRef);
+
+        if (!oSnap.exists() || oSnap.data().driverId !== state.driverData.id) throw new Error("Unauthorized");
+        if (!dSnap.exists()) throw new Error("DriverNotFound");
+
+        tx.update(orderRef, updateData);
+        tx.update(driverRef, { currentOrderId: null, status: "online", updatedAt: now });
+      });
+      state.driverData.currentOrderId = null;
+      state.driverData.status = "online";
+      showToast("تم توصيل الطلب بنجاح! 🎉");
+      window.goToView("view-home");
+    } else {
       await updateDoc(orderRef, updateData);
       showToast("تم تحديث حالة الطلب بنجاح");
       const orderIndex = state.activeOrders.findIndex(o => o.id === orderId);
@@ -965,42 +1133,42 @@ window.openNavigation = function(lat, lng) {
 
 async function drawOrderMap(order) {
   const box = $("map-container"); const el = $("map"); if (!box || !el) return;
-  
-  const customer = orderCoords(order, "customer"); 
+
+  const customer = orderCoords(order, "customer");
   const rest = await getRestaurantCoords(order);
   const driver = state.currentLocation || (state.driverData?.location ? [state.driverData.location.lat, state.driverData.location.lng] : [33.5731, -7.5898]);
   const points = [driver, rest, customer].filter(Boolean);
-  
+
   if (!points.length) return;
   box.classList.remove("hidden"); if (!window.L) return;
-  
+
   if (!state.map) {
     state.map = L.map(el, { zoomControl: false }).setView(driver, 14);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(state.map);
   }
-  
+
   // Driver Marker (Blue)
   if (driver) {
     const driverIcon = L.divIcon({ className: 'custom-marker', html: '<div style="background:#3B82F6;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>', iconSize: [22,22], iconAnchor: [11,11] });
     if (!state.driverMarker) state.driverMarker = L.marker(driver, {icon: driverIcon}).addTo(state.map).bindPopup("أنت هنا");
     else state.driverMarker.setLatLng(driver);
   }
-  
+
   // Restaurant Marker (Orange)
   if (rest) {
     const restIcon = L.divIcon({ className: 'custom-marker', html: '<div style="background:#F59E0B;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>', iconSize: [22,22], iconAnchor: [11,11] });
     if (!state.restaurantMarker) state.restaurantMarker = L.marker(rest, {icon: restIcon}).addTo(state.map).bindPopup("المطعم");
     else state.restaurantMarker.setLatLng(rest);
   }
-  
+
   // Customer Marker (Purple)
   if (customer) {
     const custIcon = L.divIcon({ className: 'custom-marker', html: '<div style="background:#8B5CF6;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>', iconSize: [22,22], iconAnchor: [11,11] });
     if (!state.customerMarker) state.customerMarker = L.marker(customer, {icon: custIcon}).addTo(state.map).bindPopup("الزبون");
     else state.customerMarker.setLatLng(customer);
   }
-  
-  const bounds = L.latLngBounds(points); 
+
+  const bounds = L.latLngBounds(points);
   if (bounds.isValid()) state.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
 }
 
@@ -1012,13 +1180,10 @@ function updateDriverMapMarker(coords) {
 }
 
 /* ===================== HISTORY & EARNINGS ===================== */
-
-
-
 function renderHistory() {
   const container = $("view-history");
   if (!container) return;
-  
+
   container.innerHTML = `
     <div style="padding: 16px;">
       <div style="text-align: right; margin-bottom: 24px;">
@@ -1028,9 +1193,9 @@ function renderHistory() {
       <div id="history-list-container"></div>
     </div>
   `;
-  
+
   const listEl = $("history-list-container");
-  
+
   if (!state.historyOrders.length) {
     listEl.innerHTML = `<div class="empty-state" style="text-align:center; padding:40px 20px; color:var(--text-muted); display:flex; flex-direction:column; align-items:center;">
       <i data-lucide="history" style="width:48px;height:48px;margin-bottom:12px;opacity:0.5;"></i>
@@ -1039,12 +1204,12 @@ function renderHistory() {
     window.lucide?.createIcons?.();
     return;
   }
-  
+
   listEl.innerHTML = state.historyOrders.map(o => {
     const dateStr = o.deliveredAt?.toDate ? o.deliveredAt.toDate().toLocaleString("ar-MA", { dateStyle: 'medium', timeStyle: 'short' }) : "غير محدد";
     const fee = getDriverEarning(o).toFixed(2);
     const isExt = isExternalOrder(o);
-    
+
     return `
       <div style="background: var(--surface); border-radius: 12px; padding: 16px; margin-bottom: 12px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
         <div style="flex:1;min-width:0;">
@@ -1064,75 +1229,64 @@ function renderHistory() {
   window.lucide?.createIcons?.();
 }
 
+function periodStart(p) {
+  const n = new Date();
+  const d = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  if (p === "week") d.setDate(d.getDate() - 6);
+  if (p === "month") d.setDate(1);
+  return d;
+}
+window.setEarningsPeriod = function (p) { state.earningsPeriod = p; renderEarnings(); };
+
 function renderEarnings() {
   const container = $("view-earnings");
   if (!container) return;
-  
-  const todayStr = new Date().toDateString();
-  let totalEarnings = 0;
-  let todayEarnings = 0;
-  let completedCount = 0;
-  
-  state.historyOrders.forEach(o => {
-    const fee = getDriverEarning(o);
-    totalEarnings += fee;
-    completedCount++;
-    if (o.deliveredAt) {
-      const d = o.deliveredAt.toDate ? o.deliveredAt.toDate() : new Date(o.deliveredAt);
-      if (d.toDateString() === todayStr) {
-        todayEarnings += fee;
-      }
-    }
-  });
-  
+  const period = state.earningsPeriod || "today";
+  const labels = { today: "اليوم", week: "آخر 7 أيام", month: "هذا الشهر" };
+  const start = periodStart(period);
+  const orders = state.historyOrders.filter(o => { const d = toDate(o.deliveredAt); return d && d >= start; });
+  const total = orders.reduce((s, o) => s + getDriverEarning(o), 0);
+  const avg = orders.length ? total / orders.length : 0;
+
+  const tabs = Object.keys(labels).map(k => `
+    <button onclick="setEarningsPeriod('${k}')" style="flex:1; padding:8px; border:none; border-radius:8px; font-size:13px; font-weight:bold; ${k === period ? 'color:var(--primary); background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.1);' : 'color:var(--text-secondary); background:transparent;'}">${labels[k]}</button>`).join("");
+
+  const rows = orders.slice(0, 20).map(o => {
+    const d = toDate(o.deliveredAt);
+    return `
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:16px; background:var(--surface); border-radius:12px; border:1px solid var(--border);">
+        <div style="flex:1; min-width:0;">
+          <h5 style="margin:0 0 4px; font-size:14px; font-weight:bold;">${esc(getPickupLabel(o))}</h5>
+          <span style="font-size:11px; color:var(--text-muted);">${d ? d.toLocaleString("ar-MA", { dateStyle: "medium", timeStyle: "short" }) : ""}</span>
+        </div>
+        <span style="font-size:15px; color:var(--success); font-weight:900;">+${getDriverEarning(o).toFixed(2)} DH</span>
+      </div>`;
+  }).join("") || '<p style="text-align:center; color:var(--text-muted); font-size:12px; padding:20px;">لا توجد أرباح في هذه الفترة</p>';
+
   container.innerHTML = `
-    <div style="padding: 16px;">
-      <div style="text-align: right; margin-bottom: 24px;">
-        <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 4px;">ملخصك المالي</p>
-        <h2 style="margin: 0; font-size: 24px; font-weight: 900;">الأرباح</h2>
+    <div style="padding:16px;">
+      <div style="text-align:right; margin-bottom:24px;">
+        <p style="font-size:13px; color:var(--text-secondary); margin-bottom:4px;">ملخصك المالي</p>
+        <h2 style="margin:0; font-size:24px; font-weight:900;">الأرباح</h2>
       </div>
-
-      <div style="display:flex; background:#F3F4F6; border-radius:12px; padding:4px; margin-bottom:24px;">
-        <button style="flex:1; padding:8px; border:none; border-radius:8px; font-size:13px; font-weight:bold; color:var(--text-secondary); background:transparent;">الشهر</button>
-        <button style="flex:1; padding:8px; border:none; border-radius:8px; font-size:13px; font-weight:bold; color:var(--text-secondary); background:transparent;">الأسبوع</button>
-        <button style="flex:1; padding:8px; border:none; border-radius:8px; font-size:13px; font-weight:bold; color:var(--primary); background:#fff; box-shadow:0 1px 3px rgba(0,0,0,0.1);">اليوم</button>
+      <div style="display:flex; background:#F3F4F6; border-radius:12px; padding:4px; margin-bottom:24px;">${tabs}</div>
+      <div style="background:var(--primary); color:#fff; padding:24px; border-radius:20px; text-align:center; margin-bottom:24px; box-shadow:0 4px 16px rgba(16,185,129,0.3);">
+        <p style="margin:0 0 8px; font-size:14px; opacity:0.9;">إجمالي أرباح ${labels[period]}</p>
+        <h1 style="margin:0; font-size:36px; font-weight:900;">${total.toFixed(2)} <span style="font-size:16px; font-weight:normal;">DH</span></h1>
       </div>
-
-      <div style="background: var(--primary); color: #fff; padding: 24px; border-radius: 20px; text-align: center; margin-bottom: 24px; box-shadow: 0 4px 16px rgba(16,185,129,0.3);">
-        <p style="margin: 0 0 8px; font-size: 14px; opacity: 0.9;">إجمالي أرباح اليوم</p>
-        <h1 style="margin: 0; font-size: 36px; font-weight: 900;">${todayEarnings.toFixed(2)} <span style="font-size: 16px; font-weight:normal;">DH</span></h1>
-        <p style="margin: 8px 0 0; font-size: 12px; opacity: 0.8;">حسب البيانات المسجلة من قاعدة البيانات</p>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px;">
-        <div style="background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 16px; text-align: center;">
-          <p style="margin: 0 0 8px; font-size: 12px; color: var(--text-secondary); font-weight:bold;">إجمالي الأرباح</p>
-          <h3 style="margin: 0; font-size: 22px; font-weight: 900; color: var(--text);">${totalEarnings.toFixed(2)} <span style="font-size: 12px;">DH</span></h3>
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:24px;">
+        <div style="background:var(--surface); border:1px solid var(--border); padding:16px; border-radius:16px; text-align:center;">
+          <p style="margin:0 0 8px; font-size:12px; color:var(--text-secondary); font-weight:bold;">الطلبات المكتملة</p>
+          <h3 style="margin:0; font-size:22px; font-weight:900;">${orders.length}</h3>
         </div>
-        <div style="background: var(--surface); border: 1px solid var(--border); padding: 16px; border-radius: 16px; text-align: center;">
-          <p style="margin: 0 0 8px; font-size: 12px; color: var(--text-secondary); font-weight:bold;">الطلبات المكتملة</p>
-          <h3 style="margin: 0; font-size: 22px; font-weight: 900; color: var(--text);">${completedCount} <span style="font-size: 12px;">طلب</span></h3>
+        <div style="background:var(--surface); border:1px solid var(--border); padding:16px; border-radius:16px; text-align:center;">
+          <p style="margin:0 0 8px; font-size:12px; color:var(--text-secondary); font-weight:bold;">متوسط الطلب</p>
+          <h3 style="margin:0; font-size:22px; font-weight:900;">${avg.toFixed(2)} <span style="font-size:12px;">DH</span></h3>
         </div>
       </div>
-
-      <h4 style="margin: 0 0 12px; font-size: 16px; color: var(--text);">تفاصيل الأرباح (آخر الطلبات)</h4>
-      <div style="display: flex; flex-direction: column; gap: 8px;">
-        ${state.historyOrders.slice(0, 10).map(o => {
-           const fee = getDriverEarning(o).toFixed(2);
-           const dateStr = o.deliveredAt?.toDate ? o.deliveredAt.toDate().toLocaleDateString("ar-MA") : "";
-           return `
-             <div style="display:flex; justify-content:space-between; align-items:center; padding: 16px; background:var(--surface); border-radius:12px; border:1px solid var(--border);">
-               <div style="flex:1;min-width:0;">
-                  <h5 style="margin:0 0 4px; font-size:14px; font-weight:bold;">${esc(getPickupLabel(o) || "طلب")}</h5>
-                  <span style="font-size:11px; color:var(--text-muted);">${dateStr}</span>
-               </div>
-               <span style="font-size:15px; color:var(--success); font-weight:900;">+${fee} DH</span>
-             </div>
-           `;
-        }).join('') || '<p style="text-align:center; color:var(--text-muted); font-size:12px; padding:20px;">لا توجد أرباح مسجلة بعد</p>'}
-      </div>
-    </div>
-  `;
+      <h4 style="margin:0 0 12px; font-size:16px;">تفاصيل الأرباح</h4>
+      <div style="display:flex; flex-direction:column; gap:8px;">${rows}</div>
+    </div>`;
   window.lucide?.createIcons?.();
 }
 
@@ -1157,15 +1311,23 @@ function applySavedTheme() {
   let dark = false; try { dark = localStorage.getItem("blinkDriverDark") === "1"; } catch (_) {}
   document.documentElement.toggleAttribute("data-theme", dark);
 }
+
 /* ===================== WAKE UP ON VISIBILITY ===================== */
-// ✅ إصلاح: تحديث حالة السائق فوراً عند فتح الشاشة أو العودة للتطبيق
+// تحديث حالة السائق فوراً عند فتح الشاشة أو العودة للتطبيق
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.driverData) {
     if (["online", "online_busy"].includes(state.driverData.status)) {
-      // نتحقق من وجود الدوال قبل استدعائها لتجنب الأخطاء
       if (typeof startHeartbeatAndGPS === "function") startHeartbeatAndGPS();
       if (typeof requestDriverLocation === "function") requestDriverLocation();
       if (typeof evaluateOffers === "function") evaluateOffers();
     }
   }
+});
+
+/* ===================== REJECT MODAL BUTTONS ===================== */
+document.querySelectorAll(".reject-reason-btn").forEach(btn => {
+  btn.addEventListener("click", () => window.submitRejectOffer(btn.dataset.reason));
+});
+document.querySelector(".cancel-reject-btn")?.addEventListener("click", () => {
+  $("rejectReasonModal")?.classList.add("hidden");
 });
