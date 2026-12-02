@@ -221,12 +221,13 @@ function requestDriverLocation() {
   if (state.driverData?.id === driverId) state.driverData.location = { lat, lng };
   
   // ✅ إرسال الموقع لوثيقة الطلب النشط لكي تظهر الخريطة في تطبيق المطعم
-  if (state.driverData?.currentOrderId) {
-    updateDoc(doc(db, "orders", state.driverData.currentOrderId), {
-      driverLocation: { lat, lng },
-      driverLocationUpdatedAt: serverTimestamp()
-    }).catch(e => console.warn("Order GPS update failed", e));
-  }
+if (state.driverData?.currentOrderId) {
+  updateDoc(doc(db, "orders", state.driverData.currentOrderId), {
+    driverLocation: { lat, lng },
+    driverLocationUpdatedAt: serverTimestamp(),
+    updatedAt: serverTimestamp() // ✅ إضافة هذا الحقل لضمان قبول التحديث
+  }).catch(e => console.warn("Order GPS update failed", e));
+}
 } catch (error) { console.warn("تعذر تحديث موقع السائق:", error); }
     },
     error => console.warn("GPS error:", error.message),
@@ -630,9 +631,12 @@ tx.update(doc(db, "orders", selected.id), { status: "assigned", driverId, driver
       tx.update(doc(db, "drivers", driverId), { status: "online_busy", currentOrderId: selected.id, updatedAt: serverTimestamp() });
     });
 
-    state.driverData.status = "online_busy"; state.driverData.currentOrderId = selected.id;
+  state.driverData.status = "online_busy"; state.driverData.currentOrderId = selected.id;
     state.offerDocs = state.offerDocs.filter(o => o.id !== selected.id);
     hideOffer(); showToast("تم قبول الطلب بنجاح");
+    
+    // ✅ إرسال الموقع فوراً للمطعم بدلاً من الانتظار 30 ثانية
+    if (typeof requestDriverLocation === "function") requestDriverLocation();
   } catch (err) {
     showToast(err.message || "تعذر قبول الطلب", "error");
     state.dismissed.add(selected.id); hideOffer();
