@@ -2,38 +2,6 @@
 <html lang="fr" dir="ltr" id="htmlRoot">
 <head>
   <meta charset="UTF-8">
-    <!-- تشخيص مؤقت: احذفه بعد حل المشكلة -->
-  <script>
-  (function () {
-    var box;
-    function show(line) {
-      if (!box) {
-        box = document.createElement("pre");
-        box.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:99999;margin:0;padding:8px;background:rgba(0,0,0,.85);color:#7CFC00;font:11px/1.4 monospace;white-space:pre-wrap;max-height:45vh;overflow:auto";
-        box.onclick = function () { box.remove(); box = null; };
-        (document.body || document.documentElement).appendChild(box);
-      }
-      box.textContent += line + "\n";
-    }
-    window.addEventListener("error", function (e) {
-      var t = e.target;
-      if (t && t !== window && (t.src || t.href)) show("X فشل تحميل: " + (t.src || t.href));
-      else show("X خطأ: " + e.message + " (" + String(e.filename || "").split("/").pop() + ":" + e.lineno + ")");
-    }, true);
-    window.addEventListener("unhandledrejection", function (e) {
-      show("X وعد مرفوض: " + ((e.reason && e.reason.message) || e.reason));
-    });
-    window.addEventListener("load", function () {
-      setTimeout(function () {
-        show("maplibre: " + (window.maplibregl ? "OK" : "NO"));
-        show("tracking-map: " + (window.BlinkTrackingMap ? "OK" : "NO"));
-        show("update(): " + typeof (window.BlinkTrackingMap && window.BlinkTrackingMap.update));
-        show("body.no-map: " + document.body.classList.contains("no-map"));
-        show("dbg: " + JSON.stringify(window.__mapDbg || null));
-      }, 4000);
-    });
-  })();
-  </script>
   <script src="core.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#FFFFFF">
