@@ -231,9 +231,10 @@ async function loadPlace() {
     if (!snap.exists()) { place = null; renderPlace(); return; }
 
     const p = snap.data();
-    place = {
+       place = {
       name: p.name || "",
-     
+      lat: Number(p.lat ?? p.latitude ?? p.location?.lat ?? p.location?.latitude),
+      lng: Number(p.lng ?? p.longitude ?? p.location?.lng ?? p.location?.longitude),
       deliveryTime: p.deliveryTime || ""
     };
   } catch (err) {
@@ -485,6 +486,7 @@ function ensureMap() {
   const customer = getCustomerCoords();
   const placePt = getPlaceCoords();
   const pts = allPoints();
+  window.__mapDbg = { pts: pts.length, created: mapCreated, ml: !!window.maplibregl, tm: !!window.BlinkTrackingMap };
   
   // لا خريطة بدون أي نقطة حقيقية، وبدون مكتبة الخريطة
   if (!pts.length || !window.maplibregl || !window.BlinkTrackingMap) {
