@@ -29,10 +29,20 @@
   var DEFAULT_CENTER = [-1.9, 34.68];
   var KINDS = ["restaurant", "customer", "driver"];
   var Z_INDEX = { restaurant: 1, customer: 2, driver: 3 };
+  // أيقونات Lucide (نفس مكتبة الموقع): utensils / house / bike
   var PINS = {
-    restaurant: { emoji: "\uD83C\uDF7D\uFE0F", color: "#F59E0B" },
-    customer:   { emoji: "\uD83C\uDFE0", color: "#059669" },
-    driver:     { emoji: "\uD83C\uDFCD\uFE0F", color: "#3B82F6" }
+    restaurant: {
+      color: "#F59E0B",
+      svg: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>'
+    },
+    customer: {
+      color: "#059669",
+      svg: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
+    },
+    driver: {
+      color: "#3B82F6",
+      svg: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>'
+    }
   };
 
   // طبقات تُخفى بالكامل (أسماء الشوارع، أرقام المباني، المحلات)
@@ -79,6 +89,8 @@
       ".blink-pin{width:40px;height:40px;border-radius:50%;background:#fff;border:3px solid var(--c,#059669);" +
       "display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;" +
       "box-shadow:0 2px 8px rgba(0,0,0,.28);box-sizing:border-box;user-select:none}" +
+            "box-shadow:0 2px 8px rgba(0,0,0,.28);box-sizing:border-box;user-select:none}" +
+      ".blink-pin svg{display:block;flex:none;pointer-events:none}" +
       ".blink-pin.driver{animation:blinkPulse 2s infinite}" +
       "@keyframes blinkPulse{0%{box-shadow:0 0 0 0 rgba(59,130,246,.55)}70%{box-shadow:0 0 0 14px rgba(59,130,246,0)}100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}}";
     var el = document.createElement("style");
@@ -91,7 +103,10 @@
     d.className = "blink-pin " + kind;
     d.style.setProperty("--c", PINS[kind].color);
     d.style.zIndex = String(Z_INDEX[kind]);
-    d.textContent = PINS[kind].emoji;
+    d.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" ' +
+      'fill="none" stroke="' + PINS[kind].color + '" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round">' + PINS[kind].svg + '</svg>';
     return d;
   }
 
