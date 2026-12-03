@@ -549,54 +549,7 @@ function stopDriverTracking() {
 }
 
 // يُستدعى مع كل تحديث للطلب: يتتبع السائق فقط عندما يكون الطلب معه
-function ensureDriverTracking() {
-  const driverId = orderData.driverId || null;
-  const live = driverId && driverIsOnThisOrder();
 
-  if (!live) {
-    if (trackedDriverId || driverLoc) stopDriverTracking();
-    return;
-  }
-
-  // موقع السائق المنسوخ داخل وثيقة الطلب نفسه (الأفضل أمنياً)
-  locFromOrder = parseLoc(orderData.driverLocation, orderData.driverLocationUpdatedAt);
-  refreshDriverLoc();
-
-  if (driverId === trackedDriverId) return;
-
-  stopDriverTracking();
-  trackedDriverId = driverId;
-  locFromOrder = parseLoc(orderData.driverLocation, orderData.driverLocationUpdatedAt);
-  refreshDriverLoc();
-
-  unsubscribeDriver = onSnapshot(
-    doc(db, "drivers", driverId),
-    snap => {
-      if (!snap.exists()) return;
-      const d = snap.data();
-
-      driverProfile = {
-        name: d.name || d.fullName || "",
-        phone: d.phone || "",
-        rating: d.rating,
-        vehicle: d.vehicle || d.vehicleType || ""
-      };
-
-      // إذا كان السائق منشغلاً بطلب آخر فلا نعرض موقعه
-      const busyElsewhere = d.currentOrderId && d.currentOrderId !== orderId;
-
-      locFromDoc = busyElsewhere
-        ? null
-        : parseLoc(d.location || { lat: d.latitude, lng: d.longitude }, d.locationUpdatedAt);
-
-      refreshDriverLoc();
-      renderDriver();
-      ensureMap();
-      renderETA();
-    },
-    err => console.warn("Driver listener:", err.code || err)
-  );
-}
 
 /* ===== RENDER ALL ===== */
 function renderAll() {
