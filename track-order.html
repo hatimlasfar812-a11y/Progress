@@ -191,7 +191,16 @@
   <!-- Toast & Confetti -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
   <div id="confettiContainer" class="confetti-container"></div>
-
+<script>
+  window.addEventListener("error", function(e) {
+    var p = document.querySelector("#appLoader p");
+    if (p) p.textContent = (e.message || "Error") + " (" + (e.lineno || "?") + ")";
+  });
+  window.addEventListener("unhandledrejection", function(e) {
+    var p = document.querySelector("#appLoader p");
+    if (p) p.textContent = String((e.reason && e.reason.message) || e.reason);
+  });
+</script>
   <script type="module" src="track-order.js?v=4"></script>
 </body>
 </html>
