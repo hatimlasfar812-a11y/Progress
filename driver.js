@@ -6,7 +6,7 @@ import {
 
 import {
   doc, getDoc, updateDoc, onSnapshot, collection, query, where,
-  runTransaction, getDocs, serverTimestamp, arrayUnion
+  runTransaction, getDocs, serverTimestamp, arrayUnion, orderBy, limit
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 /* ===================== STATE ===================== */
@@ -176,13 +176,16 @@ const notifications = {
     catch (_) { this.items = []; }
     this.render(); this.updateBadge();
   },
-  add(type, title, message) {
-    const k = this.key(); if (!k) return;
-    if (this.items.some(n => n.title === title && n.message === message)) return;
-    this.items.unshift({ id: Date.now(), type, title, message, time: new Date().toISOString(), read: false });
+  add(type, title, message, refId) {
+    const k = this.key(); if (!k) return false;
+    if (refId ? this.items.some(n => n.refId === refId) : this.items.some(n => n.title === title && n.message === message)) return false;
+    this.items.unshift({ id: Date.now(), refId: refId || null, type, title, message, time: new Date().toISOString(), read: false });
     if (this.items.length > 50) this.items = this.items.slice(0, 50);
     this.save(); this.updateBadge(); this.render();
+    return true;
   },
+ 
+ 
   save() { const k = this.key(); if (!k) return; try { localStorage.setItem(k, JSON.stringify(this.items)); } catch (_) {} },
   updateBadge() {
     const b = $("notifBadge"); if (!b) return;
@@ -374,6 +377,7 @@ onAuthStateChanged(auth, async user => {
     bindDriverForms(); applySavedTheme();
     if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
     subscribeDriverSnapshot(driverDocId);
+    
   } catch (err) {
     console.error("Driver authentication error:", err);
     $("appLoader")?.classList.add("hidden"); $("view-login")?.classList.add("active");
@@ -483,6 +487,26 @@ function subscribeDriverSnapshot(driverId) {
     }
     evaluateOffers();
   }, error => console.error("Driver snapshot error:", error));
+  state.unsubscribers.push(unsub);
+}
+
+/* ===================== ADMIN WARNINGS → DRIVER ===================== */
+function subscribeDriverWarnings(driverId) {
+  const q = query(collection(db, "drivers", driverId, "warnings"), orderBy("createdAt", "desc"), limit(20));
+  let first = true;
+  const unsub = onSnapshot(q, snap => {
+    const docs = snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse(); // الأقدم أولاً
+    docs.forEach(w => {
+      const msg = `${w.reason || "إنذار من الإدارة"}${w.orderNumber ? ` (الطلب #${w.orderNumber})` : ""}`;
+      const added = notifications.add("warning", "⚠️ إنذار من الإدارة", msg, w.id);
+      const createdMs = toDate(w.createdAt)?.getTime() || Date.now();
+      if (added && (!first || Date.now() - createdMs < 10 * 60 * 1000)) {
+        showToast("وصلك إنذار من الإدارة — راجع الإشعارات", "error");
+        playOfferBeep();
+      }
+    });
+    first = false;
+  }, err => console.warn("Warnings listener:", err.message));
   state.unsubscribers.push(unsub);
 }
 
