@@ -539,6 +539,9 @@ function refreshDriverLoc() {
   else driverLoc = a || b || null;
 }
 
+
+
+// يُستدعى مع كل تحديث للطلب: يتتبع السائق فقط عندما يكون الطلب معه
 function stopDriverTracking() {
   if (unsubscribeDriver) { unsubscribeDriver(); unsubscribeDriver = null; }
   trackedDriverId = null;
@@ -548,8 +551,22 @@ function stopDriverTracking() {
   driverLoc = null;
 }
 
-// يُستدعى مع كل تحديث للطلب: يتتبع السائق فقط عندما يكون الطلب معه
+// الموقع يأتي من وثيقة الطلب نفسها (القواعد تمنع الزبون من قراءة drivers/{id})
+function ensureDriverTracking() {
+  const driverId = orderData.driverId || null;
+  const live = driverId && driverIsOnThisOrder();
 
+  if (!live) {
+    if (trackedDriverId || driverLoc) stopDriverTracking();
+    return;
+  }
+
+  trackedDriverId = driverId;
+  driverProfile = null;
+  locFromDoc = null;
+  locFromOrder = parseLoc(orderData.driverLocation, orderData.driverLocationUpdatedAt);
+  refreshDriverLoc();
+}
 
 /* ===== RENDER ALL ===== */
 function renderAll() {
