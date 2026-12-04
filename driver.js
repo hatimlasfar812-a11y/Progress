@@ -375,8 +375,9 @@ onAuthStateChanged(auth, async user => {
     $("view-login")?.classList.remove("active"); $("mainApp")?.classList.remove("hidden"); $("appLoader")?.classList.add("hidden");
     notifications.init(); fillDriverProfile(); setupOrdersListeners(); setupOnlineToggle();
     bindDriverForms(); applySavedTheme();
-    if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
+       if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
     subscribeDriverSnapshot(driverDocId);
+    subscribeDriverWarnings(driverDocId);
     
   } catch (err) {
     console.error("Driver authentication error:", err);
