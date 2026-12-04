@@ -1464,7 +1464,7 @@ function showRequestOffer(o) {
   el.innerHTML = `
   <div style="max-width:480px;margin:0 auto;text-align:center;">
     <div style="display:inline-flex;align-items:center;gap:6px;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;padding:6px 14px;border-radius:999px;font-weight:800;font-size:13px;margin-top:12px;">
-      <i data-lucide="phone-call" style="width:16px;height:16px;"></i> طلب سائق من المطعم
+      <i data-lucide="store" style="width:16px;height:16px;"></i> طلب سائق من المطعم
     </div>
     <h1 style="font-size:24px;margin:14px 0 4px;">مهمة مباشرة من مطعم</h1>
     <p style="color:var(--text-secondary);font-size:13px;margin:0 0 12px;">التوجه إلى المطعم لاستلام طلب توصيل هاتفي</p>
@@ -1476,7 +1476,8 @@ function showRequestOffer(o) {
       ${row("هاتف المطعم", o.restaurantPhone ? `<a href="tel:${esc(o.restaurantPhone)}" dir="ltr" style="color:#0284C7;">${esc(o.restaurantPhone)}</a>` : "—")}
       ${row("هاتف الزبون", `<a href="tel:${esc(o.customerPhone)}" dir="ltr" style="color:#16A34A;">${esc(o.customerPhone)}</a>`)}
     </div>
-    ${loc ? `<button type="button" onclick="openNavigation(${loc[0]}, ${loc[1]})" style="width:100%;padding:14px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;border-radius:12px;font-weight:bold;font-size:15px;cursor:pointer;margin-bottom:10px;">📍 عرض موقع المطعم على الخريطة</button>` : ""}
+    ${loc ? `<button type="button" onclick="openNavigation(${loc[0]}, ${loc[1]})" style="width:100%;padding:14px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;border-radius:12px;font-weight:bold;font-size:15px
+    cursor:pointer;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px;"><i data-lucide="map-pin" style="width:18px;height:18px;"></i> عرض موقع المطعم على الخريطة</button>` : ""}
     <div style="display:flex;gap:10px;">
       <button type="button" id="reqRejectBtn" class="secondary-btn" style="flex:1;">رفض</button>
       <button type="button" id="reqAcceptBtn" class="primary-btn" style="flex:2;">قبول المهمة</button>
@@ -1601,7 +1602,7 @@ function renderActiveRequestCard() {
   const link = (phone, color) => phone ? `<a href="tel:${esc(phone)}" dir="ltr" style="color:${color};font-weight:700;">${esc(phone)}</a>` : "—";
   box.innerHTML = `
   <div style="background:#FFFBEB;border:2px solid #FCD34D;border-radius:16px;padding:16px;margin-bottom:16px;">
-    <div style="display:inline-block;background:#FEF3C7;color:#92400E;padding:4px 12px;border-radius:999px;font-weight:800;font-size:12px;margin-bottom:10px;">🍽️ طلب سائق من المطعم</div>
+  <div style="display:inline-flex;align-items:center;gap:6px;background:#FEF3C7;color:#92400E;padding:4px 12px;border-radius:999px;font-weight:800;font-size:12px;margin-bottom:10px;"><i data-lucide="store" style="width:14px;height:14px;"></i> طلب سائق من المطعم</div>
     <h3 style="margin:0 0 4px;font-size:17px;">${esc(o.restaurantName)}</h3>
     <p style="margin:0 0 10px;font-size:12px;color:var(--text-secondary);">${esc(o.restaurantAddress || "الموقع متاح على الخريطة")}</p>
     <div style="font-size:13px;line-height:2;">
@@ -1615,6 +1616,7 @@ function renderActiveRequestCard() {
       <button type="button" onclick="completeRequestTask('${o.id}')" style="padding:14px;background:var(--primary);color:#fff;border:none;border-radius:12px;font-weight:bold;font-size:15px;cursor:pointer;">تم استلام الطلب — إنهاء المهمة</button>
     </div>
   </div>`;
+  window.lucide?.createIcons?.();
   refreshDriverDistance();
 }
 
