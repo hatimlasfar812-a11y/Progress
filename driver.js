@@ -23,8 +23,9 @@ const state = {
   formsBound: false, activeOrdersSnapshotReady: false,
   previousAdminStatus: null,
   backgroundWrites: new Set(),
-  earningsPeriod: "today"
-};
+    earningsPeriod: "today",
+    requestOffers: [], currentRequestOffer: null, requestTimer: null
+  };
 
 const $ = id => document.getElementById(id);
 const isDelivered = s => ["delivered", "تم التوصيل"].includes(s);
@@ -353,6 +354,9 @@ function cleanupAll() {
   if (state.map) { try { state.map.remove(); } catch (_) {} state.map = null; }
   state.currentOffer = null; state.driverData = null; state.user = null;
   state.activeOrders = []; state.offerDocs = []; state.historyOrders = []; state.dismissed.clear();
+  if (state.requestTimer) { clearInterval(state.requestTimer); state.requestTimer = null; }
+  state.currentRequestOffer = null; state.requestOffers = [];
+  $("requestOfferOverlay")?.remove();
 }
 
 /* ===================== AUTH ===================== */
@@ -487,7 +491,8 @@ function subscribeDriverSnapshot(driverId) {
       else if (prevStatus !== state.driverData.status || prevOrderId !== state.driverData.currentOrderId) startHeartbeatAndGPS();
     }
     evaluateOffers();
-  }, error => console.error("Driver snapshot error:", error));
+    handleRequestOffers();
+    }, error => console.error("Driver snapshot error:", error));
   state.unsubscribers.push(unsub);
 }
 
@@ -563,15 +568,26 @@ function setupOrdersListeners() {
 
   }, error => console.error("Driver orders listener error:", error));
 
-  state.orderUnsubs.push(u1, u2);
+  // مستمع عروض «طلب سائق من المطعم»
+  const u3 = onSnapshot(
+    query(collection(db, "driver_request_offers"), where("driverId", "==", id)),
+    snap => {
+      state.requestOffers = snap.docs.map(x => ({ id: x.id, ...x.data() }));
+      handleRequestOffers();
+    },
+    error => console.error("Restaurant request offers listener error:", error)
+  );
+
+  state.orderUnsubs.push(u1, u2, u3);
 }
 
 /* ===================== OFFER MANAGEMENT ===================== */
 function evaluateOffers() {
-  if (state.currentOffer || state.isProcessing || isDriverSuspended()) return;
+  if (state.currentOffer || state.currentRequestOffer || state.isProcessing || isDriverSuspended()) return;
   if (state.driverData?.status !== "online" || state.driverData?.currentOrderId) return;
   const next = state.offerDocs.find(o => !state.dismissed.has(o.id));
-  if (next) showOffer(next);
+  if (next) { showOffer(next); return; }
+  evaluateRequestOffers();
 }
 function showOffer(order) {
   if (state.currentOffer || !isOfferEligible(order.status) || isDriverSuspended()) return;
@@ -725,7 +741,8 @@ async function acceptCurrentOffer() {
 
       const order = orderSnap.data();
       const driver = driverSnap.data();
-      if (driver.currentOrderId && driver.currentOrderId !== selected.id) throw new Error("لديك طلب نشط");
+            if (driver.currentOrderId && driver.currentOrderId !== selected.id) throw new Error("لديك طلب نشط");
+      if (driver.currentRequestId) throw new Error("لديك مهمة مطعم نشطة");
       if (order.status !== "searching_driver") throw new Error("الطلب لم يعد متاحاً");
       if (order.offeredTo !== driverId) throw new Error("العرض ليس لك");
 
@@ -1363,3 +1380,267 @@ document.querySelectorAll(".reject-reason-btn").forEach(btn => {
 document.querySelector(".cancel-reject-btn")?.addEventListener("click", () => {
   $("rejectReasonModal")?.classList.add("hidden");
 });
+
+/* ═══════════════════════════════════════════════════════
+   🍽️ مهام «طلب سائق من المطعم»
+═══════════════════════════════════════════════════════ */
+let releasingRequest = false;
+const REQ_ERRORS = {
+  OFFER_GONE: "المهمة لم تعد متاحة.",
+  OFFER_EXPIRED: "انتهت مهلة قبول المهمة.",
+  REQUEST_CLOSED: "المهمة ألغيت أو اكتمل عدد السائقين.",
+  DRIVER_BUSY: "لديك طلب أو مهمة نشطة بالفعل.",
+  DRIVER_OFFLINE: "حسابك غير متصل.",
+  TASK_NOT_ACTIVE: "المهمة لم تعد نشطة."
+};
+
+function isRequestOfferLive(o) {
+  return o && o.status === "offered"
+    && (toDate(o.expiresAt)?.getTime() || 0) > Date.now()
+    && !state.dismissed.has("req:" + o.id);
+}
+
+function evaluateRequestOffers() {
+  const me = state.driverData;
+  if (state.currentRequestOffer || !me || me.status !== "online" || me.currentOrderId || me.currentRequestId) return;
+  const next = state.requestOffers.find(isRequestOfferLive);
+  if (next) showRequestOffer(next);
+}
+
+function handleRequestOffers() {
+  const me = state.driverData; if (!me) return;
+
+  // 1) تحرير السائق إذا أُلغيت مهمته (أو انتهت)
+  if (me.currentRequestId) {
+    const mine = state.requestOffers.find(o => o.requestId === me.currentRequestId);
+    if (mine && ["cancelled", "completed"].includes(mine.status)) {
+      if (mine.status === "cancelled") showToast("المطعم ألغى المهمة", "error");
+      releaseDriverFromRequest(me.currentRequestId);
+    }
+  }
+  // 2) إغلاق نافذة العرض إذا لم يعد صالحاً (ألغاه المطعم أو انتهى)
+  const cur = state.currentRequestOffer;
+  if (cur) {
+    const fresh = state.requestOffers.find(o => o.id === cur.id);
+    if (!fresh || fresh.status !== "offered") hideRequestOffer();
+  }
+  renderActiveRequestCard();
+  evaluateOffers();
+}
+
+async function releaseDriverFromRequest(requestId) {
+  const d = state.driverData;
+  if (!d || d.currentRequestId !== requestId || releasingRequest) return;
+  releasingRequest = true;
+  try {
+    await updateDoc(doc(db, "drivers", d.id), {
+      currentRequestId: null,
+      status: d.currentOrderId ? "online_busy" : "online",
+      updatedAt: serverTimestamp()
+    });
+  } catch (e) { console.warn("releaseDriverFromRequest failed:", e); }
+  finally { releasingRequest = false; }
+}
+
+function ensureRequestOverlay() {
+  let el = $("requestOfferOverlay");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "requestOfferOverlay";
+    el.style.cssText = "display:none;position:fixed;inset:0;z-index:9999;overflow:auto;background:var(--bg,#f4f7f8);padding:max(20px,env(safe-area-inset-top)) 20px 24px;";
+    document.body.appendChild(el);
+  }
+  return el;
+}
+
+function showRequestOffer(o) {
+  const exp = toDate(o.expiresAt)?.getTime();
+  if (!exp || exp <= Date.now() || state.currentRequestOffer) return;
+  state.currentRequestOffer = o;
+
+  const loc = validLatLng(o.restaurantLocation);
+  const el = ensureRequestOverlay();
+  const row = (label, val) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--border);font-size:14px;"><span style="color:var(--text-secondary);">${label}</span><strong style="text-align:end;">${val}</strong></div>`;
+  el.innerHTML = `
+  <div style="max-width:480px;margin:0 auto;text-align:center;">
+    <div style="display:inline-flex;align-items:center;gap:6px;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;padding:6px 14px;border-radius:999px;font-weight:800;font-size:13px;margin-top:12px;">
+      <i data-lucide="phone-call" style="width:16px;height:16px;"></i> طلب سائق من المطعم
+    </div>
+    <h1 style="font-size:24px;margin:14px 0 4px;">مهمة مباشرة من مطعم</h1>
+    <p style="color:var(--text-secondary);font-size:13px;margin:0 0 12px;">التوجه إلى المطعم لاستلام طلب توصيل هاتفي</p>
+    <div id="reqOfferTimer" style="font-size:44px;font-weight:900;color:#059669;">${Math.ceil((exp - Date.now()) / 1000)}</div>
+    <div style="text-align:right;background:var(--surface,#fff);border:1px solid var(--border);border-radius:16px;padding:14px 16px;margin:14px 0;">
+      ${row("المطعم", esc(o.restaurantName))}
+      ${row("العنوان", esc(o.restaurantAddress || "الموقع على الخريطة"))}
+      ${row("المسافة إليك", `<span id="reqOfferDist">≈ ${formatKm(Number(o.distanceKm) || 0)}</span>`)}
+      ${row("هاتف المطعم", o.restaurantPhone ? `<a href="tel:${esc(o.restaurantPhone)}" dir="ltr" style="color:#0284C7;">${esc(o.restaurantPhone)}</a>` : "—")}
+      ${row("هاتف الزبون", `<a href="tel:${esc(o.customerPhone)}" dir="ltr" style="color:#16A34A;">${esc(o.customerPhone)}</a>`)}
+    </div>
+    ${loc ? `<button type="button" onclick="openNavigation(${loc[0]}, ${loc[1]})" style="width:100%;padding:14px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;border-radius:12px;font-weight:bold;font-size:15px;cursor:pointer;margin-bottom:10px;">📍 عرض موقع المطعم على الخريطة</button>` : ""}
+    <div style="display:flex;gap:10px;">
+      <button type="button" id="reqRejectBtn" class="secondary-btn" style="flex:1;">رفض</button>
+      <button type="button" id="reqAcceptBtn" class="primary-btn" style="flex:2;">قبول المهمة</button>
+    </div>
+  </div>`;
+  el.style.display = "block";
+  window.lucide?.createIcons?.();
+  startOfferSound();
+
+  $("reqAcceptBtn").onclick = acceptRequestOffer;
+  $("reqRejectBtn").onclick = rejectRequestOffer;
+
+  if (loc && state.currentLocation) {
+    getRoadInfo(state.currentLocation, loc).then(i => { if (i) setText("reqOfferDist", `${fmtInfo(i)} • ${i.min} د`); });
+  }
+
+  if (state.requestTimer) clearInterval(state.requestTimer);
+  state.requestTimer = setInterval(() => {
+    const left = Math.max(0, Math.ceil((exp - Date.now()) / 1000));
+    setText("reqOfferTimer", left);
+    if (!left && !state.isProcessing) expireRequestOffer(o);
+  }, 500);
+}
+
+function hideRequestOffer() {
+  stopOfferSound();
+  if (state.requestTimer) { clearInterval(state.requestTimer); state.requestTimer = null; }
+  state.currentRequestOffer = null;
+  const el = $("requestOfferOverlay");
+  if (el) { el.style.display = "none"; el.innerHTML = ""; }
+  setTimeout(evaluateOffers, 300);
+}
+
+async function expireRequestOffer(o) {
+  state.dismissed.add("req:" + o.id);
+  hideRequestOffer();
+  try {
+    await updateDoc(doc(db, "driver_request_offers", o.id), { status: "expired", updatedAt: serverTimestamp() });
+  } catch (_) { /* المطعم سيُنهي العرض عند الحاجة */ }
+}
+
+async function rejectRequestOffer() {
+  const o = state.currentRequestOffer; if (!o) return;
+  state.dismissed.add("req:" + o.id);
+  hideRequestOffer();
+  try {
+    await updateDoc(doc(db, "driver_request_offers", o.id), {
+      status: "rejected", rejectedAt: serverTimestamp(), updatedAt: serverTimestamp()
+    });
+    showToast("تم الرفض");
+  } catch (e) { console.warn("reject request failed:", e); showToast("تعذر تسجيل الرفض", "error"); }
+}
+
+async function acceptRequestOffer() {
+  const o = state.currentRequestOffer;
+  if (!o || state.isProcessing || !state.driverData || isDriverSuspended()) return;
+  const driverId = state.driverData.id;
+  state.isProcessing = true;
+  const btn = $("reqAcceptBtn"); if (btn) { btn.disabled = true; btn.textContent = "جاري القبول..."; }
+  let accepted = false;
+
+  try {
+    const offerRef = doc(db, "driver_request_offers", o.id);
+    const reqRef = doc(db, "driver_requests", o.requestId);
+    const driverRef = doc(db, "drivers", driverId);
+
+    await runTransaction(db, async (tx) => {
+      const offerSnap = await tx.get(offerRef);
+      const reqSnap = await tx.get(reqRef);
+      const driverSnap = await tx.get(driverRef);
+
+      if (!offerSnap.exists() || offerSnap.data().driverId !== driverId || offerSnap.data().status !== "offered") throw mkErr("OFFER_GONE");
+      const exp = toDate(offerSnap.data().expiresAt);
+      if (!exp || exp.getTime() <= Date.now()) throw mkErr("OFFER_EXPIRED");
+
+      if (!reqSnap.exists()) throw mkErr("REQUEST_CLOSED");
+      const r = reqSnap.data();
+      const count = Number(r.acceptedCount || 0);
+      if (!["offered", "partially_accepted"].includes(r.status) || count >= Number(r.requestedCount)) throw mkErr("REQUEST_CLOSED");
+
+      if (!driverSnap.exists()) throw mkErr("DRIVER_OFFLINE");
+      const d = driverSnap.data();
+      if (d.currentOrderId || d.currentRequestId) throw mkErr("DRIVER_BUSY");
+      if (d.status !== "online") throw mkErr("DRIVER_OFFLINE");
+
+      const newCount = count + 1;
+      tx.update(offerRef, { status: "accepted", acceptedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      tx.update(reqRef, {
+        acceptedCount: newCount,
+        acceptedDriverIds: [...(r.acceptedDriverIds || []), driverId],
+        status: newCount >= Number(r.requestedCount) ? "accepted" : "partially_accepted",
+        updatedAt: serverTimestamp()
+      });
+      tx.update(driverRef, { status: "online_busy", currentRequestId: o.requestId, updatedAt: serverTimestamp() });
+    });
+
+    accepted = true;
+    state.driverData.status = "online_busy";
+    state.driverData.currentRequestId = o.requestId;
+    showToast("تم قبول المهمة ✅");
+  } catch (err) {
+    console.error("Accept request error:", err);
+    const code = err.customCode || err.code;
+    showToast(REQ_ERRORS[code] || (code === "permission-denied" ? "لا تملك صلاحية قبول هذه المهمة." : "تعذر قبول المهمة"), "error");
+    state.dismissed.add("req:" + o.id);
+  } finally {
+    state.isProcessing = false;
+    hideRequestOffer();
+    if (accepted) { renderActiveRequestCard(); requestDriverLocation(); }
+  }
+}
+
+function renderActiveRequestCard() {
+  const box = $("activeRequestCard"); if (!box) return;
+  const me = state.driverData;
+  const o = me?.currentRequestId
+    ? state.requestOffers.find(x => x.requestId === me.currentRequestId && x.status === "accepted")
+    : null;
+  if (!o) { box.innerHTML = ""; return; }
+
+  const loc = validLatLng(o.restaurantLocation);
+  const link = (phone, color) => phone ? `<a href="tel:${esc(phone)}" dir="ltr" style="color:${color};font-weight:700;">${esc(phone)}</a>` : "—";
+  box.innerHTML = `
+  <div style="background:#FFFBEB;border:2px solid #FCD34D;border-radius:16px;padding:16px;margin-bottom:16px;">
+    <div style="display:inline-block;background:#FEF3C7;color:#92400E;padding:4px 12px;border-radius:999px;font-weight:800;font-size:12px;margin-bottom:10px;">🍽️ طلب سائق من المطعم</div>
+    <h3 style="margin:0 0 4px;font-size:17px;">${esc(o.restaurantName)}</h3>
+    <p style="margin:0 0 10px;font-size:12px;color:var(--text-secondary);">${esc(o.restaurantAddress || "الموقع متاح على الخريطة")}</p>
+    <div style="font-size:13px;line-height:2;">
+      <div>المسافة: <strong class="js-dist-target" data-lat="${loc ? loc[0] : ""}" data-lng="${loc ? loc[1] : ""}">—</strong></div>
+      <div>هاتف المطعم: ${link(o.restaurantPhone, "#0284C7")}</div>
+      <div>هاتف الزبون: ${link(o.customerPhone, "#16A34A")}</div>
+    </div>
+    <p style="font-size:12px;color:#92400E;margin:8px 0;">توجّه إلى المطعم لاستلام طلب توصيل هاتفي.</p>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      ${loc ? `<button type="button" onclick="openNavigation(${loc[0]}, ${loc[1]})" style="padding:12px;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;border-radius:12px;font-weight:bold;cursor:pointer;">التوجه إلى المطعم (Google Maps)</button>` : ""}
+      <button type="button" onclick="completeRequestTask('${o.id}')" style="padding:14px;background:var(--primary);color:#fff;border:none;border-radius:12px;font-weight:bold;font-size:15px;cursor:pointer;">تم استلام الطلب — إنهاء المهمة</button>
+    </div>
+  </div>`;
+  refreshDriverDistance();
+}
+
+window.completeRequestTask = async function (offerId) {
+  if (state.isProcessing || !state.driverData) return;
+  if (!confirm("هل استلمت الطلب من المطعم وانتهت مهمتك؟")) return;
+  const driverId = state.driverData.id;
+  state.isProcessing = true;
+  try {
+    const offerRef = doc(db, "driver_request_offers", offerId);
+    const driverRef = doc(db, "drivers", driverId);
+    await runTransaction(db, async (tx) => {
+      const s = await tx.get(offerRef);
+      if (!s.exists() || s.data().driverId !== driverId || s.data().status !== "accepted") throw mkErr("TASK_NOT_ACTIVE");
+      tx.update(offerRef, { status: "completed", completedAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      tx.update(driverRef, { currentRequestId: null, status: "online", updatedAt: serverTimestamp() });
+    });
+    state.driverData.currentRequestId = null;
+    state.driverData.status = "online";
+    showToast("تم إنهاء المهمة 🎉");
+    renderActiveRequestCard();
+  } catch (err) {
+    console.error("Complete request error:", err);
+    showToast(REQ_ERRORS[err.customCode] || "تعذر إنهاء المهمة", "error");
+  } finally {
+    state.isProcessing = false;
+    handleRequestOffers(); // يحرر السائق تلقائياً إن كانت المهمة ملغاة
+  }
+};
