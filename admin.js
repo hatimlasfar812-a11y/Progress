@@ -1016,7 +1016,7 @@ function computeDriverLiveStatus(driver) {
 
     if (!online || stale) return DRIVER_STATUS.OFFLINE;
     if (driver.onBreak === true) return DRIVER_STATUS.ON_BREAK;
-    if (driver.currentOrderId) return DRIVER_STATUS.ONLINE_BUSY;
+    if (driver.currentOrderId || driver.currentRequestId) return DRIVER_STATUS.ONLINE_BUSY;
     return DRIVER_STATUS.ONLINE_AVAILABLE;
 }
 
