@@ -140,16 +140,30 @@
         <div id="searchResultsDropdown" class="search-results-dropdown hidden"></div>
     </div>
 
-    <div class="header-actions">
-        <button class="header-btn" id="refreshBtn" onclick="refreshDashboard()" title="تحديث" aria-label="تحديث"><i data-lucide="refresh-cw"></i></button>
-        <select id="langSelect" class="lang-select" aria-label="اللغة / Langue / Language">
-            <option value="ar">العربية</option>
-            <option value="fr">Français</option>
-            <option value="en">English</option>
-        </select>
-        <button class="header-btn" id="darkModeToggle" title="الوضع الليلي" aria-label="الوضع الليلي"><i data-lucide="moon"></i></button>
-        <div class="header-user"><span class="pulse-dot"></span><span>Live</span></div>
+<div class="header-actions">
+    <div class="notif-wrap">
+        <button class="header-btn" id="adminNotifBtn" aria-label="الإشعارات" title="الإشعارات">
+            <i data-lucide="bell"></i>
+            <span class="notif-count hidden" id="adminNotifBadge">0</span>
+        </button>
+        <div class="notif-panel hidden" id="adminNotifPanel">
+            <div class="notif-panel-head">
+                <strong>الإشعارات</strong>
+                <button type="button" class="btn-sm btn-outline" id="adminNotifReadAll">تحديد الكل كمقروء</button>
+            </div>
+            <div id="adminNotifList" class="notif-list"></div>
+        </div>
     </div>
+    
+    <button class="header-btn" id="refreshBtn" onclick="refreshDashboard()" title="تحديث" aria-label="تحديث"><i data-lucide="refresh-cw"></i></button>
+    <select id="langSelect" class="lang-select" aria-label="اللغة / Langue / Language">
+        <option value="ar">العربية</option>
+        <option value="fr">Français</option>
+        <option value="en">English</option>
+    </select>
+    <button class="header-btn" id="darkModeToggle" title="الوضع الليلي" aria-label="الوضع الليلي"><i data-lucide="moon"></i></button>
+    <div class="header-user"><span class="pulse-dot"></span><span>Live</span></div>
+</div>
 </header>
 
 <main class="content-area">
@@ -1220,6 +1234,52 @@
     </div>
 </div>
 
+<!-- DRIVER DELAY DETAILS MODAL -->
+<div class="modal-overlay hidden" id="driverDelayModal" role="dialog" aria-modal="true">
+    <div class="modal-card modal-lg dd-card">
+        <div class="modal-header">
+            <h3><i data-lucide="alert-triangle"></i> تفاصيل تأخر السائق</h3>
+            <button class="close-modal" aria-label="إغلاق" onclick="closeDriverDelayModal()"><i data-lucide="x"></i></button>
+        </div>
+        <div id="driverDelayBody"></div>
+    </div>
+</div>
+
+<!-- DRIVER WARNING CONFIRM MODAL -->
+<div class="modal-overlay hidden" id="delayWarnModal" role="alertdialog" aria-modal="true">
+    <div class="modal-card">
+        <div class="modal-header">
+            <h3>تأكيد إعطاء إنذار</h3>
+            <button class="close-modal" aria-label="إغلاق" onclick="closeModal('delayWarnModal')"><i data-lucide="x"></i></button>
+        </div>
+        <div style="padding:16px;">
+            <div class="detail-row"><span>السائق:</span><strong id="dwDriver">—</strong></div>
+            <div class="detail-row"><span>الطلب:</span><strong id="dwOrder">—</strong></div>
+            <div class="form-group mt-2">
+                <label for="dwReasonSelect">سبب الإنذار</label>
+                <select id="dwReasonSelect">
+                    <option value="late_pickup">تأخر عن استلام الطلب من المطعم بعد تجاوز مهلة 5 دقائق</option>
+                    <option value="no_answer">تأخر وعدم الرد على اتصال الإدارة</option>
+                    <option value="repeated">تكرار التأخر عن استلام الطلبات</option>
+                    <option value="other">سبب آخر (اكتبه أدناه)</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label for="dwNote">ملاحظة إضافية (تظهر للسائق)</label>
+                <textarea id="dwNote" rows="2" maxlength="200"></textarea>
+            </div>
+            <div class="alert"><i data-lucide="info"></i><div>سيصل الإنذار للسائق في تطبيقه ويُسجَّل في سجله باسمك. لن يُرسل قبل ضغط «تأكيد».</div></div>
+        </div>
+        <form onsubmit="return false;" style="padding:0 16px;">
+            <div class="modal-footer">
+                <button type="button" class="btn-secondary" onclick="closeModal('delayWarnModal')">تراجع</button>
+                <button type="button" class="btn-danger" id="dwConfirmBtn"><i data-lucide="gavel"></i> تأكيد الإنذار</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+
 <!-- ORDER DETAILS MODAL -->
 <div class="modal-overlay hidden" id="orderDetailsModal" role="dialog" aria-modal="true">
     <div class="modal-card modal-lg">
@@ -1476,6 +1536,7 @@
 
 <!-- UI shell + i18n (must load before admin.js so the language is applied on first paint) -->
 <script type="module" src="admin-ui.js?v=1"></script>
-<script type="module" src="admin.js?v=6"></script>
+<script type="module" src="admin-delay.js?v=2"></script>
+<script type="module" src="admin.js?v=7"></script>
 </body>
 </html>
