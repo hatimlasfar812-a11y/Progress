@@ -213,7 +213,37 @@ async function verifyBlinkBackend(user) {
     );
   }
 
-  console.log("Blink Backend authentication:", data);
+  
+  const firestoreResponse = await fetch(
+    "https://blink-backend.hatimlasfar812.workers.dev/api/firestore/test-user",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ idToken })
+    }
+  );
+
+  const firestoreData = await firestoreResponse.json();
+
+  if (!firestoreResponse.ok || !firestoreData.firestoreConnected) {
+    throw new Error(
+      firestoreData.error || "Firestore connection failed"
+    );
+  }
+
+  console.log("Firebase Authentication:", data);
+  console.log("Firestore test:", firestoreData);
+
+  alert(
+    firestoreData.documentExists
+      ? "SUCCESS: Firebase Authentication and Firestore are connected!"
+      : "Firestore connected, but user document was not found."
+  );
+
+  return data;
+
 
   return data;
 }
