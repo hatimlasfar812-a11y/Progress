@@ -209,6 +209,7 @@ const CURRENCY = "MAD";
 const PENDING_ORDER_KEY = "pendingOrderId";
 
 const DEFAULT_PAYMENT_METHOD = "Cash";
+const WORKER_URL = "https://blink-backend.hatimlasfar812.workers.dev";
 
 /* =========================================
    TOAST
@@ -869,7 +870,41 @@ if (placeOrderBtn) {
     ------------------------------------- */
 
     try {
-      await setDoc(orderRef, orderData);
+      const idToken = await user.getIdToken();
+      const toList = v => (v == null ? [] : Array.isArray(v) ? v : [v]);
+      const toNames = v => toList(v).map(x => (x && typeof x === "object" ? x.name : x)).filter(Boolean).map(String);
+      const toOptions = v => toList(v).map(x => (x && typeof x === "object" ? { name: String(x.name || ""), price: Number(x.price) || 0 } : String(x)));
+      
+      const workerRes = await fetch(`${WORKER_URL}/api/orders/create`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`
+        },
+        body: JSON.stringify({
+          orderId,
+          restaurantId: restId,
+          items: cart.map(i => ({
+            id: i.id,
+            quantity: i.quantity,
+            extras: toOptions(i.extras),
+            sauce: toOptions(i.sauce),
+            without: toNames(i.without)
+          })),
+          delivery: orderData.delivery,
+          note: orderData.note
+        })
+      });
+      
+      if (!workerRes.ok) {
+        const info = await workerRes.json().catch(() => ({}));
+        if (!(workerRes.status === 409 && info.error === "Order already exists")) {
+          console.error("Worker order error:", workerRes.status, info);
+          const e = new Error(info.error || "Order failed");
+          e.code = (workerRes.status === 401 || workerRes.status === 403) ? "permission-denied" : "order-failed";
+          throw e;
+        }
+      }
 
       /* -----------------------------------
          CUSTOMER POINTS
