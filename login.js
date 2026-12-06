@@ -242,7 +242,19 @@ if (googleBtn) {
           "Google authentication failed."
         );
       }
-    await verifyBlinkBackend(user);
+   const backendResult = await verifyBlinkBackend(user);
+
+alert(
+  backendResult.authenticated ?
+  "Blink Backend: Firebase authentication successful" :
+  "Blink Backend authentication failed"
+);const backendResult = await verifyBlinkBackend(user);
+
+alert(
+  backendResult.authenticated ?
+  "Blink Backend: Firebase authentication successful" :
+  "Blink Backend authentication failed"
+);
       const accountType =
         await saveUserProfile(user);
 
