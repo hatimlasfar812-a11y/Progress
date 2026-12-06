@@ -242,7 +242,7 @@ async function verifyBlinkBackend(user) {
       : "Firestore connected, but user document was not found."
   );
 
-  return data;
+
 
 
   return data;
@@ -273,16 +273,11 @@ if (googleBtn) {
         );
       }
   
-      const backendResult = await verifyBlinkBackend(user);
-
-      alert(
-        backendResult.authenticated
-          ? "Blink Backend: Firebase authentication successful"
-          : "Blink Backend authentication failed"
-      );
-
+     
       const accountType =
         await saveUserProfile(user);
+
+      await verifyBlinkBackend(user);
 
       redirectByAccountType(accountType);
 
