@@ -188,6 +188,36 @@ async function saveUserProfile(user, extraData = {}) {
   return "customer";
 }
 
+
+async function verifyBlinkBackend(user) {
+  const idToken = await user.getIdToken(true);
+
+  const response = await fetch(
+    "https://blink-backend.hatimlasfar812.workers.dev/api/auth/verify",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        idToken: idToken
+      })
+    }
+  );
+
+  const data = await response.json();
+
+  if (!response.ok || !data.authenticated) {
+    throw new Error(
+      data.error || "Cloudflare authentication failed"
+    );
+  }
+
+  console.log("Blink Backend authentication:", data);
+
+  return data;
+}
+
 // =====================================
 // GOOGLE LOGIN
 // =====================================
@@ -212,7 +242,7 @@ if (googleBtn) {
           "Google authentication failed."
         );
       }
-
+    await verifyBlinkBackend(user);
       const accountType =
         await saveUserProfile(user);
 
