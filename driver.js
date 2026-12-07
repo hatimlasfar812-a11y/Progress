@@ -262,7 +262,10 @@ function stopHeartbeatAndGPS() {
   state.heartbeatInterval = null; state.gpsInterval = null; state.lastLocationUpdate = 0;
 }
 function requestDriverLocation() {
-  if (!state.driverData || isDriverSuspended() || !canWriteBackground() || !navigator.geolocation) return;
+  if (!state.driverData || isDriverSuspended() || !canWriteBackground() || !navigator.geolocation) {
+    console.warn("GPS skipped:", { hasDriver: !!state.driverData, suspended: isDriverSuspended(), processing: state.isProcessing, locked: state.backgroundWritesLocked, hasGeo: !!navigator.geolocation });
+    return;
+  }
   const driverId = state.driverData.id;
 
   navigator.geolocation.getCurrentPosition(
@@ -295,6 +298,7 @@ function requestDriverLocation() {
         ["assigned", "picked_up", "on_the_way"].includes(o.status)
       );
       const orderId = activeOrder?.id || state.driverData?.currentOrderId;
+      console.log("GPS tick:", { orderId, activeCount: (state.activeOrders || []).length, status: state.driverData?.status });
 
       if (orderId) {
         try {
