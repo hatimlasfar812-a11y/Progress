@@ -1,4 +1,4 @@
-import { db, auth } from "./firebase.js";
+import { db, auth } from "./firebase-driver.js";
 
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut
@@ -304,7 +304,7 @@ function requestDriverLocation() {
             updatedAt: serverTimestamp()
           }));
         } catch (error) {
-          console.warn("Order GPS update failed:", error);
+
         }
       }
     },
