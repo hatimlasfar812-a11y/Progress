@@ -1,13 +1,11 @@
 /* ============================================================
-   notifications.js — Blink FCM Shared Module
-   
-   الاستخدام (سطران فقط في كل تطبيق — سنضيفهما لاحقاً):
+   notifications.js — Blink FCM Shared Module (v2)
+   الاستخدام (سطران فقط):
      import { initFCM, clearFCMAuth } from "./notifications.js";
-     await initFCM({ db, auth, appType: "driver", appName: "blink-driver" });
+     await initFCM({ db, auth, appType: "driver" });
      await clearFCMAuth(); // عند الخروج
    ============================================================ */
 
-import { getApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import {
   getMessaging, getToken, onMessage, isSupported
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-messaging.js";
@@ -50,10 +48,16 @@ async function storeUid(uid) {
 }
 
 export async function initFCM({
-  db, auth, appType, appName = "[DEFAULT]",
-  swPath = "/firebase-messaging-sw.js", autoPrompt = true
+  db, auth, appType,
+  swPath = "/firebase-messaging-sw.js",
+  autoPrompt = true
 }) {
   try {
+    if (!auth?.app) {
+      console.warn("[FCM] auth.app unavailable — Firebase not initialized properly");
+      return null;
+    }
+
     if (!(await isSupported())) {
       console.warn("[FCM] Browser not supported");
       return null;
@@ -94,8 +98,8 @@ export async function initFCM({
       }
     }
 
-    const app = getApp(appName);
-    const messaging = getMessaging(app);
+    // ✅ اكتشاف تلقائي للتطبيق من auth.app
+    const messaging = getMessaging(auth.app);
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY,
       ...(registration ? { serviceWorkerRegistration: registration } : {})
@@ -122,9 +126,9 @@ export async function initFCM({
         updatedAt: serverTimestamp(),
         lastSeenAt: serverTimestamp()
       }, { merge: true });
-      console.log("[FCM] Token saved:", tokenHash);
+      console.log("[FCM] ✅ Token saved:", tokenHash);
     } catch (e) {
-      console.warn("[FCM] Token save failed (rules pending):", e.code || e.message);
+      console.warn("[FCM] ⚠️ Token save failed:", e.code || e.message);
     }
 
     onMessage(messaging, (payload) => {
