@@ -111,17 +111,16 @@
 
       <!-- HOME -->
       <section id="view-home" class="view active">
-        <div id="audioPromptBtn" class="audio-prompt" role="button" tabindex="0">
-          <i data-lucide="volume-2"></i> اضغط هنا لتفعيل صوت استقبال الطلبات
-        </div>
+       
 
-        <div id="warningBanner" class="warning-banner hidden">
-          <div class="warning-icon"><i data-lucide="alert-triangle"></i></div>
-          <div class="warning-text">
-            <strong>تنبيه من الإدارة</strong>
-            <p id="warningMessageText">—</p>
-          </div>
-        </div>
+      <div id="warningBanner" class="warning-banner hidden" style="position: relative;">
+  <div class="warning-icon"><i data-lucide="alert-triangle"></i></div>
+  <div class="warning-text" style="flex: 1;">
+    <strong>تنبيه من الإدارة</strong>
+    <p id="warningMessageText">—</p>
+    <button type="button" onclick="dismissWarning()" style="margin-top: 10px; background: #EF4444; color: white; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: bold; cursor: pointer;">تمت القراءة</button>
+  </div>
+</div>
 
         <div class="page-heading">
           <div>
