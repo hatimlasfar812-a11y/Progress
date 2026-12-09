@@ -931,14 +931,33 @@ document.addEventListener("DOMContentLoaded", async () => {
 });
 
 /* =========================================
-   FCM NOTIFICATIONS (تفعيل إشعارات الزبون)
+   FCM NOTIFICATIONS (زر تفعيل مؤقت للآيفون)
 ========================================= */
 onAuthStateChanged(auth, (user) => {
   if (user) {
-    // إذا كان مسجلاً للدخول، نطلب التوكن ونحفظه
-    initFCM({ db, auth, appType: "customer" }).catch(e => console.warn("[FCM] Customer init failed:", e));
+    if (!document.getElementById("fcmTempBtn")) {
+      const btn = document.createElement('button');
+      btn.id = "fcmTempBtn";
+      btn.textContent = '🔔 تفعيل إشعارات الزبون';
+      btn.style.cssText = 'position:fixed; bottom:80px; right:20px; z-index:99999; background:#059669; color:white; padding:12px 20px; border-radius:20px; box-shadow:0 4px 10px rgba(0,0,0,0.3); font-weight:bold; font-size:14px; border:none;';
+      
+      btn.onclick = async () => {
+        btn.textContent = "⏳ جاري التفعيل...";
+        btn.disabled = true;
+        const res = await initFCM({ db, auth, appType: "customer" });
+        if (res && res.token) {
+          btn.textContent = "✅ تم التفعيل بنجاح!";
+          btn.style.background = "#10B981";
+          setTimeout(() => btn.style.display = "none", 3000);
+        } else {
+          btn.textContent = "❌ إعادة المحاولة";
+          btn.style.background = "#EF4444";
+          btn.disabled = false;
+        }
+      };
+      document.body.appendChild(btn);
+    }
   } else {
-    // إذا سجل خروج
     clearFCMAuth();
   }
 });
