@@ -383,16 +383,22 @@ if (!document.getElementById("fcmTestBtn")) {
   const testBtn = document.createElement('button');
   testBtn.id = "fcmTestBtn";
   testBtn.textContent = '🔔 اضغط لتفعيل الإشعارات';
-  testBtn.style.cssText = 'position:fixed; bottom:90px; right:20px; z-index:99999; background:#059669; color:white; padding:12px 20px; border-radius:20px; box-shadow:0 4px 10px rgba(0,0,0,0.3); font-weight:bold;';
+  testBtn.style.cssText = 'position:fixed; bottom:90px; right:20px; z-index:99999; background:#059669; color:white; padding:12px 20px; border-radius:20px; box-shadow:0 4px 10px rgba(0,0,0,0.3); font-weight:bold; font-size: 14px;';
   testBtn.onclick = async () => {
-    testBtn.textContent = "جاري التفعيل...";
+    testBtn.textContent = "⏳ جاري التفعيل...";
     testBtn.disabled = true;
-    await initFCM({ db, auth, appType: "driver" });
-    testBtn.style.display = "none"; // إخفاء الزر بعد المحاولة
+    const res = await initFCM({ db, auth, appType: "driver" });
+    if (res && res.token) {
+      testBtn.textContent = "✅ تم الحفظ بنجاح!";
+      testBtn.style.background = "#10B981";
+    } else {
+      testBtn.textContent = "❌ " + (res?.error || "فشل التفعيل");
+      testBtn.style.background = "#EF4444";
+      testBtn.disabled = false; // السماح بالمحاولة مرة أخرى
+    }
   };
   document.body.appendChild(testBtn);
 }
-   
 
     if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
     subscribeDriverSnapshot(driverDocId);   // ← مرة واحدة فقط
