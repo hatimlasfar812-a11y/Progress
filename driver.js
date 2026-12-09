@@ -356,6 +356,7 @@ function cleanupAll() {
 onAuthStateChanged(auth, async user => {
   if (!user) {
     cleanupAll();
+    try { await clearFCMAuth(); } catch (_) {}   // ← مسح UID المخزّن
     $("appLoader")?.classList.add("hidden"); $("view-login")?.classList.add("active"); $("mainApp")?.classList.add("hidden");
     return;
   }
@@ -370,14 +371,15 @@ onAuthStateChanged(auth, async user => {
     if (!driverSnap.exists()) throw new Error("ملف السائق غير موجود");
     state.user = user; state.driverData = { id: driverDocId, ...driverSnap.data() };
     $("view-login")?.classList.remove("active"); $("mainApp")?.classList.remove("hidden"); $("appLoader")?.classList.add("hidden");
-    notifications.init(); fillDriverProfile(); setupOrdersListeners(); setupOnlineToggle();
+   notifications.init(); fillDriverProfile(); setupOrdersListeners(); setupOnlineToggle();
     bindDriverForms(); applySavedTheme();
-    if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
-    initFCM({ db, auth, appType: "driver", appName: "blink-driver" })
-  .catch(e => console.warn("[FCM] Driver init failed:", e));
 
-subscribeDriverSnapshot(driverDocId);
-    subscribeDriverSnapshot(driverDocId);
+    // 🔔 تفعيل الإشعارات (FCM)
+    initFCM({ db, auth, appType: "driver" })
+      .catch(e => console.warn("[FCM] Driver init failed:", e));
+
+    if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
+    subscribeDriverSnapshot(driverDocId);   // ← مرة واحدة فقط
   } catch (err) {
     console.error("Driver authentication error:", err);
     $("appLoader")?.classList.add("hidden"); $("view-login")?.classList.add("active");
