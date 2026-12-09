@@ -1,5 +1,5 @@
 import { db, auth } from "./firebase.js";
-import { initFCM, clearFCMAuth } from "./notifications.js?v=1"; // 👈 أضف هذا السطر
+import { initFCM, clearFCMAuth } from "./notifications.js?v=3";
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js"; // 👈 وأضف هذا السطر
 import { collection, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 import { getCartCount, CART_EVENT } from "./cart.js";
@@ -929,7 +929,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     setTimeout(refreshIcons, 500);
   }
 });
-
 /* =========================================
    FCM NOTIFICATIONS (زر تفعيل مؤقت للآيفون)
 ========================================= */
@@ -950,6 +949,7 @@ onAuthStateChanged(auth, (user) => {
           btn.style.background = "#10B981";
           setTimeout(() => btn.style.display = "none", 3000);
         } else {
+          alert("سبب الخطأ: " + (res ? res.error : "غير معروف")); // 👈 هذا السطر سيخبرنا بالمشكلة
           btn.textContent = "❌ إعادة المحاولة";
           btn.style.background = "#EF4444";
           btn.disabled = false;
