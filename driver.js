@@ -1,5 +1,5 @@
 import { db, auth } from "./firebase.js";
-import { initFCM, clearFCMAuth } from "./notifications.js";
+import { initFCM, clearFCMAuth } from "./notifications.js?v=2"; // أضفنا ?v=2 هنا
 
 import {
   onAuthStateChanged, signInWithEmailAndPassword, signOut
@@ -374,9 +374,25 @@ onAuthStateChanged(auth, async user => {
    notifications.init(); fillDriverProfile(); setupOrdersListeners(); setupOnlineToggle();
     bindDriverForms(); applySavedTheme();
 
-    // 🔔 تفعيل الإشعارات (FCM)
-    initFCM({ db, auth, appType: "driver" })
-      .catch(e => console.warn("[FCM] Driver init failed:", e));
+    // 🔔 تفعيل الإشعارات (FCM) - للكمبيوتر والأندرويد
+initFCM({ db, auth, appType: "driver" })
+  .catch(e => console.warn("[FCM] Driver init failed:", e));
+
+// 🍏 زر تجريبي للإشعارات (للآيفون)
+if (!document.getElementById("fcmTestBtn")) {
+  const testBtn = document.createElement('button');
+  testBtn.id = "fcmTestBtn";
+  testBtn.textContent = '🔔 اضغط لتفعيل الإشعارات';
+  testBtn.style.cssText = 'position:fixed; bottom:90px; right:20px; z-index:99999; background:#059669; color:white; padding:12px 20px; border-radius:20px; box-shadow:0 4px 10px rgba(0,0,0,0.3); font-weight:bold;';
+  testBtn.onclick = async () => {
+    testBtn.textContent = "جاري التفعيل...";
+    testBtn.disabled = true;
+    await initFCM({ db, auth, appType: "driver" });
+    testBtn.style.display = "none"; // إخفاء الزر بعد المحاولة
+  };
+  document.body.appendChild(testBtn);
+}
+   
 
     if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
     subscribeDriverSnapshot(driverDocId);   // ← مرة واحدة فقط
