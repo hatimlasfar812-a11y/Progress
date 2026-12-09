@@ -378,19 +378,51 @@ onAuthStateChanged(auth, async user => {
 initFCM({ db, auth, appType: "driver" })
   .catch(e => console.warn("[FCM] Driver init failed:", e));
 
-// 🍏 زر تجريبي للإشعارات (للآيفون)
+// 🍏 زر تجريبي للإشعارات
 if (!document.getElementById("fcmTestBtn")) {
   const testBtn = document.createElement('button');
   testBtn.id = "fcmTestBtn";
   testBtn.textContent = '🔔 اضغط لتفعيل الإشعارات';
   testBtn.style.cssText = 'position:fixed; bottom:90px; right:20px; z-index:99999; background:#059669; color:white; padding:12px 20px; border-radius:20px; box-shadow:0 4px 10px rgba(0,0,0,0.3); font-weight:bold; font-size: 14px;';
+  
   testBtn.onclick = async () => {
     testBtn.textContent = "⏳ جاري التفعيل...";
     testBtn.disabled = true;
     const res = await initFCM({ db, auth, appType: "driver" });
+    
     if (res && res.token) {
-      testBtn.textContent = "✅ تم الحفظ بنجاح!";
+      testBtn.textContent = "✅ تم الحفظ! جاري إرسال الإشعار...";
       testBtn.style.background = "#10B981";
+      
+      try {
+        // الاتصال بالـ Worker لإرسال الإشعار
+        const idToken = await auth.currentUser.getIdToken();
+        const response = await fetch("https://blink-backend.hatimlasfar812.workers.dev/api/test-push", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + idToken
+          },
+          body: JSON.stringify({})
+        });
+        const data = await response.json();
+        
+        if (data.success) {
+          testBtn.textContent = "✅ تم إرسال الإشعار!";
+          setTimeout(() => testBtn.style.display = "none", 3000);
+        } else {
+          testBtn.textContent = "❌ فشل الإرسال من السيرفر";
+          testBtn.style.background = "#EF4444";
+          testBtn.disabled = false;
+          alert("خطأ من السيرفر: " + JSON.stringify(data));
+        }
+      } catch (e) {
+        testBtn.textContent = "❌ خطأ في الاتصال";
+        testBtn.style.background = "#EF4444";
+        testBtn.disabled = false;
+        alert("خطأ: " + e.message);
+      }
+      
     } else {
       testBtn.textContent = "❌ إعادة المحاولة";
       testBtn.style.background = "#EF4444";
