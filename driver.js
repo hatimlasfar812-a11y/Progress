@@ -392,9 +392,9 @@ if (!document.getElementById("fcmTestBtn")) {
       testBtn.textContent = "✅ تم الحفظ بنجاح!";
       testBtn.style.background = "#10B981";
     } else {
-      testBtn.textContent = "❌ " + (res?.error || "فشل التفعيل");
+      testBtn.textContent = "❌ إعادة المحاولة";
       testBtn.style.background = "#EF4444";
-      testBtn.disabled = false; // السماح بالمحاولة مرة أخرى
+      testBtn.disabled = false;
     }
   };
   document.body.appendChild(testBtn);
