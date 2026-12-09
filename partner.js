@@ -4,6 +4,7 @@
 ═══════════════════════════════════════════════════════ */
 
 import { auth, db } from "./partner-firebase.js";
+import { initFCM, clearFCMAuth } from "./notifications.js?v=1";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -653,8 +654,9 @@ function cleanup() {
 onAuthStateChanged(auth, async (user) => {
   const loader = $("appLoader");
 
-  if (!user) {
-    cleanup();
+   if (!user) {
+  clearFCMAuth(); // 👈 هذا هو السطر الصحيح (لمسح الجلسة عند الخروج)
+  cleanup();
     if (loader) loader.classList.add("hidden");
     $("view-login")?.classList.add("active");
     $("mainApp")?.classList.add("hidden");
@@ -682,6 +684,8 @@ onAuthStateChanged(auth, async (user) => {
     state.partnerData = userData;
     state.restaurantId = restaurantId;
     state.restaurantData = { id: restaurantId, ...restSnap.data() };
+    // 🔔 تفعيل الإشعارات (يجب أن يكون هنا، لأن المستخدم الآن مسجل دخوله)
+initFCM({ db, auth, appType: "partner" }).catch(e => console.warn("[FCM] Partner init failed:", e));
 
     // 4. Show app
     $("view-login")?.classList.remove("active");
@@ -1801,6 +1805,17 @@ async function acceptOrder(orderId, prepMinutes) {
     
     renderAll();
     showToast(`تم قبول الطلب. جاهز خلال ${prepMinutes} دقيقة.`);
+    // 🔔 إرسال إشعار للزبون بأن المطعم قبل الطلب
+try {
+  const idToken = await auth.currentUser.getIdToken();
+  await fetch("https://blink-backend.hatimlasfar812.workers.dev/api/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + idToken },
+    body: JSON.stringify({ type: "order_confirmed", orderId: orderId })
+  });
+} catch (err) {
+  console.warn("فشل إرسال إشعار القبول للزبون:", err);
+}
     return true;
     
   } catch (err) {
@@ -1815,6 +1830,7 @@ async function acceptOrder(orderId, prepMinutes) {
           if (latestOrder.restaurantId === state.restaurantId && latestOrder.confirmationStatus === "confirmed") {
             stopAudioLoop(); // إيقاف الصوت إذا تم قبوله مسبقاً
             showToast("تم قبول هذا الطلب مسبقاً", "success");
+
             return true;
           }
         }
