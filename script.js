@@ -1,8 +1,9 @@
 import { db, auth } from "./firebase.js";
+import { initFCM, clearFCMAuth } from "./notifications.js?v=1"; // 👈 أضف هذا السطر
+import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js"; // 👈 وأضف هذا السطر
 import { collection, getDocs, query, orderBy, limit } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 import { getCartCount, CART_EVENT } from "./cart.js";
 import { categoryIconHtml } from "./category-icons.js";
-
 /* =========================================
    LUCIDE ICONS ENGINE
 ========================================= */
@@ -917,7 +918,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   updateCartBadge();
   renderLocationBar();
   state.userPos = readSavedPosition();
-
+  
   const safety = setTimeout(hideLoader, 4000);
   try {
     await Promise.all([loadCategories(), loadRestaurantsAndOffers(), loadBanners()]);
@@ -926,5 +927,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     hideLoader();
     setTimeout(refreshIcons, 100);
     setTimeout(refreshIcons, 500);
+  }
+});
+
+/* =========================================
+   FCM NOTIFICATIONS (تفعيل إشعارات الزبون)
+========================================= */
+onAuthStateChanged(auth, (user) => {
+  if (user) {
+    // إذا كان مسجلاً للدخول، نطلب التوكن ونحفظه
+    initFCM({ db, auth, appType: "customer" }).catch(e => console.warn("[FCM] Customer init failed:", e));
+  } else {
+    // إذا سجل خروج
+    clearFCMAuth();
   }
 });
