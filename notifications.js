@@ -1,11 +1,3 @@
-/* ============================================================
-   notifications.js — Blink FCM Shared Module (v2)
-   الاستخدام (سطران فقط):
-     import { initFCM, clearFCMAuth } from "./notifications.js";
-     await initFCM({ db, auth, appType: "driver" });
-     await clearFCMAuth(); // عند الخروج
-   ============================================================ */
-
 import {
   getMessaging, getToken, onMessage, isSupported
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-messaging.js";
@@ -19,11 +11,7 @@ const CACHE_KEY = "/__current_uid";
 function getDeviceId() {
   let id = localStorage.getItem(DEVICE_ID_KEY);
   if (!id) {
-    id = (crypto.randomUUID && crypto.randomUUID()) ||
-      "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
-        const r = (Math.random() * 16) | 0;
-        return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
-      });
+    id = (crypto.randomUUID && crypto.randomUUID()) || "test_device_id_123456789";
     try { localStorage.setItem(DEVICE_ID_KEY, id); } catch (_) {}
   }
   return id;
@@ -37,68 +25,47 @@ async function sha256Hex(text) {
 async function storeUid(uid) {
   try {
     const cache = await caches.open(CACHE_NAME);
-    if (uid) {
-      await cache.put(CACHE_KEY, new Response(uid));
-    } else {
-      await cache.delete(CACHE_KEY);
-    }
-  } catch (e) {
-    console.warn("[FCM] Cache API unavailable:", e);
-  }
+    if (uid) await cache.put(CACHE_KEY, new Response(uid));
+    else await cache.delete(CACHE_KEY);
+  } catch (e) {}
 }
 
-export async function initFCM({
-  db, auth, appType,
-  swPath = "/firebase-messaging-sw.js",
-  autoPrompt = true
-}) {
+export async function initFCM({ db, auth, appType, autoPrompt = true }) {
   try {
-    if (!auth?.app) {
-      console.warn("[FCM] auth.app unavailable — Firebase not initialized properly");
-      return null;
-    }
-
     if (!(await isSupported())) {
-      console.warn("[FCM] Browser not supported");
-      return null;
-    }
-    if (!("Notification" in window)) {
-      console.warn("[FCM] Notification API unavailable");
-      return null;
+      alert("❌ المتصفح لا يدعم الإشعارات");
+      return { error: "المتصفح لا يدعم الإشعارات" };
     }
 
     const uid = auth.currentUser?.uid;
     if (!uid) {
-      console.warn("[FCM] No authenticated user");
-      return null;
+      alert("❌ لا يوجد مستخدم مسجل الدخول");
+      return { error: "لا يوجد مستخدم مسجل" };
     }
-
     await storeUid(uid);
 
     let permission = Notification.permission;
-    if (permission === "default") {
-      if (!autoPrompt) {
-        console.log("[FCM] autoPrompt=false — not requesting");
-        return null;
-      }
+    if (permission === "default" && autoPrompt) {
       permission = await Notification.requestPermission();
     }
     if (permission !== "granted") {
-      console.log("[FCM] Permission:", permission);
-      return null;
+      alert("❌ لم يتم السماح بالإشعارات (الإذن: " + permission + ")");
+      return { error: "لم يتم السماح بالإشعارات" };
     }
 
     let registration = null;
     if ("serviceWorker" in navigator) {
       try {
-        registration = await navigator.serviceWorker.register(swPath, { scope: "/" });
+        // استخدام الرابط المطلق لملف الـ SW لضمان عمله على الآيفون
+        const swUrl = new URL('firebase-messaging-sw.js', window.location.href).href;
+        registration = await navigator.serviceWorker.register(swUrl, { scope: './' });
         await navigator.serviceWorker.ready;
       } catch (e) {
-        console.warn("[FCM] SW registration failed:", e);
+        alert("❌ خطأ في Service Worker: " + e.message);
+        return { error: "فشل Service Worker: " + e.message };
       }
     }
 
-    // ✅ اكتشاف تلقائي للتطبيق من auth.app
     const messaging = getMessaging(auth.app);
     const token = await getToken(messaging, {
       vapidKey: VAPID_KEY,
@@ -106,8 +73,8 @@ export async function initFCM({
     });
 
     if (!token) {
-      console.warn("[FCM] No token returned");
-      return null;
+      alert("❌ Google لم ترجع توكن (تحقق من VAPID)");
+      return { error: "Google لم ترجع توكن" };
     }
 
     const tokenHash = (await sha256Hex(token)).substring(0, 32);
@@ -116,48 +83,24 @@ export async function initFCM({
 
     try {
       await setDoc(tokenRef, {
-        token,
-        platform: "web",
-        appType,
-        deviceId,
+        token, platform: "web", appType, deviceId,
         userAgent: navigator.userAgent.substring(0, 200),
-        status: "active",
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        lastSeenAt: serverTimestamp()
+        status: "active", createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(), lastSeenAt: serverTimestamp()
       }, { merge: true });
-      console.log("[FCM] ✅ Token saved:", tokenHash);
+      alert("✅ تم حفظ التوكن بنجاح!");
+      return { token }; // نجاح
     } catch (e) {
-      console.warn("[FCM] ⚠️ Token save failed:", e.code || e.message);
+      alert("❌ فشل الحفظ بقاعدة البيانات: " + e.message);
+      return { error: "فشل الحفظ: " + e.message };
     }
 
-    onMessage(messaging, (payload) => {
-      const n = payload.notification || {};
-      const d = payload.data || {};
-      const targetUid = d.targetUid || "";
-      if (targetUid && targetUid !== uid) return;
-
-      window.dispatchEvent(new CustomEvent("blink:fcm-message", {
-        detail: {
-          title: n.title || d.title || "Blink",
-          body: n.body || d.body || "",
-          data: d
-        }
-      }));
-    });
-
-    return { token, permission };
   } catch (err) {
-    console.error("[FCM] init error:", err);
-    return null;
+    alert("❌ خطأ غير متوقع: " + err.message);
+    return { error: "خطأ غير متوقع: " + err.message };
   }
 }
 
 export async function clearFCMAuth() {
   await storeUid(null);
-}
-
-export function getFCMStatus() {
-  if (!("Notification" in window)) return "unavailable";
-  return Notification.permission;
 }
