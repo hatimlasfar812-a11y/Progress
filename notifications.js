@@ -32,37 +32,26 @@ async function storeUid(uid) {
 
 export async function initFCM({ db, auth, appType, autoPrompt = true }) {
   try {
-    if (!(await isSupported())) {
-      alert("❌ المتصفح لا يدعم الإشعارات");
-      return { error: "المتصفح لا يدعم الإشعارات" };
-    }
+    if (!(await isSupported())) return { error: "not_supported" };
 
     const uid = auth.currentUser?.uid;
-    if (!uid) {
-      alert("❌ لا يوجد مستخدم مسجل الدخول");
-      return { error: "لا يوجد مستخدم مسجل" };
-    }
+    if (!uid) return { error: "no_user" };
     await storeUid(uid);
 
     let permission = Notification.permission;
     if (permission === "default" && autoPrompt) {
       permission = await Notification.requestPermission();
     }
-    if (permission !== "granted") {
-      alert("❌ لم يتم السماح بالإشعارات (الإذن: " + permission + ")");
-      return { error: "لم يتم السماح بالإشعارات" };
-    }
+    if (permission !== "granted") return { error: "permission_denied" };
 
     let registration = null;
     if ("serviceWorker" in navigator) {
       try {
-        // استخدام الرابط المطلق لملف الـ SW لضمان عمله على الآيفون
         const swUrl = new URL('firebase-messaging-sw.js', window.location.href).href;
         registration = await navigator.serviceWorker.register(swUrl, { scope: './' });
         await navigator.serviceWorker.ready;
       } catch (e) {
-        alert("❌ خطأ في Service Worker: " + e.message);
-        return { error: "فشل Service Worker: " + e.message };
+        return { error: "sw_failed" };
       }
     }
 
@@ -72,32 +61,27 @@ export async function initFCM({ db, auth, appType, autoPrompt = true }) {
       ...(registration ? { serviceWorkerRegistration: registration } : {})
     });
 
-    if (!token) {
-      alert("❌ Google لم ترجع توكن (تحقق من VAPID)");
-      return { error: "Google لم ترجع توكن" };
-    }
+    if (!token) return { error: "no_token" };
 
     const tokenHash = (await sha256Hex(token)).substring(0, 32);
     const deviceId = getDeviceId();
     const tokenRef = doc(db, "users", uid, "fcm_tokens", tokenHash);
 
-    try {
-      await setDoc(tokenRef, {
-        token, platform: "web", appType, deviceId,
-        userAgent: navigator.userAgent.substring(0, 200),
-        status: "active", createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(), lastSeenAt: serverTimestamp()
-      }, { merge: true });
-      alert("✅ تم حفظ التوكن بنجاح!");
-      return { token }; // نجاح
-    } catch (e) {
-      alert("❌ فشل الحفظ بقاعدة البيانات: " + e.message);
-      return { error: "فشل الحفظ: " + e.message };
-    }
+    await setDoc(tokenRef, {
+      token, platform: "web", appType, deviceId,
+      userAgent: navigator.userAgent.substring(0, 200),
+      status: "active", createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(), lastSeenAt: serverTimestamp()
+    }, { merge: true });
 
+    onMessage(messaging, (payload) => {
+      const d = payload.data || {};
+      window.dispatchEvent(new CustomEvent("blink:fcm-message", { detail: { title: payload.notification?.title || "إشعار", body: payload.notification?.body || "", data: d } }));
+    });
+
+    return { token };
   } catch (err) {
-    alert("❌ خطأ غير متوقع: " + err.message);
-    return { error: "خطأ غير متوقع: " + err.message };
+    return { error: err.message };
   }
 }
 
