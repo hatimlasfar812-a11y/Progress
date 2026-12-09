@@ -11,7 +11,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
 import {
   doc, getDoc, getDocs, updateDoc, onSnapshot, collection, query,
-  where, orderBy, runTransaction, serverTimestamp, Timestamp
+  where, orderBy, runTransaction, serverTimestamp, Timestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
 /* ===================== STATE ===================== */
@@ -34,8 +34,11 @@ const state = {
   productSearch: "",
   tempCloseTick: null,
    alertedOrders: new Set(),
-    driverPhones: {}
-  };
+     driverPhones: {},
+      driverRequests: [],
+      requestOffers: [],
+      requestDispatching: new Set()
+    };
 
 /* ===================== DOM SHORTCUT ===================== */
 const $ = id => document.getElementById(id);
@@ -636,9 +639,11 @@ function cleanup() {
   if (state.tempCloseTick) { clearInterval(state.tempCloseTick); state.tempCloseTick = null; }
   if (window.dispatcherInterval) { clearInterval(window.dispatcherInterval); window.dispatcherInterval = null; }
   if (window.countdownTicker) { clearInterval(window.countdownTicker); window.countdownTicker = null; }
-  if (window._mapInterval) { clearInterval(window._mapInterval); window._mapInterval = null; }
+   if (window._mapInterval) { clearInterval(window._mapInterval); window._mapInterval = null; }
+  if (window.requestMonitorInterval) { clearInterval(window.requestMonitorInterval); window.requestMonitorInterval = null; }
   if (window.BlinkTrackingMap) window.BlinkTrackingMap.destroy();
   $("liveMapModal")?.classList.add("hidden");
+  state.driverRequests = []; state.requestOffers = [];
 
   state.user = null; state.partnerData = null; state.restaurantId = null; state.restaurantData = null;
   state.orders = []; state.products = []; state.productsLoaded = false; state.productsLoadError = false;
@@ -692,6 +697,7 @@ onAuthStateChanged(auth, async (user) => {
     setupRejectModal();
     setupCompletedFilters();
     setupProductSearch();
+    setupDriverRequestListeners();
     renderAll();
 
     refreshIcons();
@@ -2329,6 +2335,17 @@ async function dispatchOrderToNearestDriver(orderId) {
         updatedAt: serverTimestamp()
       });
     });
+    // 🔔 إرسال إشعار Push للسائق عبر الـ Worker
+try {
+  const idToken = await auth.currentUser.getIdToken();
+  await fetch("https://blink-backend.hatimlasfar812.workers.dev/api/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + idToken },
+    body: JSON.stringify({ type: "order_offer", orderId: orderId })
+  });
+} catch (err) {
+  console.warn("فشل إرسال إشعار السائق:", err);
+}
   } catch (err) {
     console.error("Dispatch error:", err);
   }
@@ -2482,3 +2499,596 @@ function updateTimers() {
     }
     // ✅ تشغيل المؤقت تلقائياً كل ثانية
     setInterval(updateTimers, 1000);
+    /* ═══════════════════════════════════════════════════════
+   🏍️ RESTAURANT-REQUESTED DRIVERS (طلب سائق من المطعم)
+   ملاحظة: الدوال findNearestDrivers / addOffersToBatch / processDriverRequest
+   مكتوبة بحيث تُنقل لاحقاً كما هي إلى Cloud Functions.
+═══════════════════════════════════════════════════════ */
+const REQ_MAX_DRIVERS = 5;                    // الحد الأقصى (سياسة النظام) - يطابق أزرار النافذة
+const REQ_OFFER_TTL_MS = 90 * 1000;           // مهلة قبول السائق
+const REQ_MAX_RADIUS_KM = 15;                 // نفس نطاق نظام الطلبات الحالي
+const REQ_MAX_DATA_AGE_MS = 5 * 60 * 1000;    // أقصى عمر لـ heartbeat و GPS
+const REQ_SEARCH_WINDOW_MS = 10 * 60 * 1000;  // مدة إعادة البحث عن بدلاء
+const REQ_ACTIVE = ["pending", "offered", "partially_accepted", "accepted"];
+const REQ_STATUS_LABELS = {
+  pending: "بانتظار البحث", offered: "تم إرسال الطلب", partially_accepted: "قبول جزئي",
+  accepted: "اكتمل العدد", cancelled: "ملغى", completed: "منتهية"
+};
+const requestLastSearch = new Map();
+let reqSelectedCount = 1;
+
+// ---------- أدوات ----------
+function normalizeMoroccoPhone(raw) {
+  let p = String(raw || "").replace(/\D/g, "");
+  if (p.startsWith("00212")) p = p.slice(5);
+  else if (p.startsWith("212")) p = p.slice(3);
+  if (p.startsWith("0")) p = p.slice(1);
+  return /^[5-8]\d{8}$/.test(p) ? "+212" + p : null;
+}
+
+function getRestaurantAddress() {
+  const r = state.restaurantData || {};
+  return r.address || r.street || r.city || r.location?.address || "";
+}
+
+// ---------- البحث عن أقرب السائقين ----------
+async function findNearestDrivers(excludeIds, count) {
+  const rest = getRestaurantPoint();
+  if (!rest) throw new Error("NO_RESTAURANT_LOCATION");
+
+  const snap = await getDocs(query(collection(db, "drivers"), where("status", "==", "online")));
+  const now = Date.now();
+  const list = [];
+
+  snap.forEach((s) => {
+    const d = { id: s.id, ...s.data() };
+    if (excludeIds.has(d.id)) return;
+    if (d.currentOrderId || d.currentRequestId) return;           // مشغول
+    if (d.adminStatus === "banned") return;
+    if (d.adminStatus === "suspended_temp") {
+      const until = toDate(d.suspendedUntil)?.getTime();
+      if (!until || until > now) return;
+    }
+    const hb = toDate(d.lastHeartbeat)?.getTime();
+    if (!hb || now - hb > REQ_MAX_DATA_AGE_MS) return;            // غير متصل فعلياً
+    const locAt = toDate(d.locationUpdatedAt)?.getTime();
+    if (!locAt || now - locAt > REQ_MAX_DATA_AGE_MS) return;      // موقع قديم
+    const loc = getLatLng(d.location);
+    if (!isRealPoint(loc)) return;                                // موقع غير صالح
+
+    const distance = getDistanceFromLatLonInKm(rest.lat, rest.lng, loc.lat, loc.lng);
+    if (distance <= REQ_MAX_RADIUS_KM) list.push({ ...d, distance });
+  });
+
+  list.sort((a, b) => a.distance - b.distance);
+  return list.slice(0, count);
+}
+
+// ---------- كتابة العروض في batch ----------
+function addOffersToBatch(batch, requestId, req, drivers) {
+  const expiresAt = Timestamp.fromDate(new Date(Date.now() + REQ_OFFER_TTL_MS));
+  drivers.forEach((d) => {
+    batch.set(doc(db, "driver_request_offers", `${requestId}_${d.id}`), {
+      requestId,
+      driverId: d.id,
+      driverName: d.name || "سائق",
+      driverPhone: d.phone || "",
+      restaurantId: req.restaurantId,
+      restaurantName: req.restaurantName,
+      restaurantPhone: req.restaurantPhone,
+      restaurantLocation: req.restaurantLocation,
+      restaurantAddress: req.restaurantAddress || "",
+      customerPhone: req.customerPhone,
+      source: "restaurant_phone",
+      type: "restaurant_requested_driver",
+      distanceKm: Number(d.distance.toFixed(2)),
+      status: "offered",
+      offeredAt: serverTimestamp(),
+      expiresAt,
+      updatedAt: serverTimestamp()
+    });
+  });
+}
+
+// ---------- إنشاء الطلب ----------
+async function createDriverRequest(customerPhone, count) {
+  const rest = getRestaurantPoint();
+  if (!rest) throw new Error("NO_RESTAURANT_LOCATION");
+  const r = state.restaurantData || {};
+
+  const drivers = await findNearestDrivers(new Set(), count);
+  const reqRef = doc(collection(db, "driver_requests"));
+  const req = {
+    source: "restaurant_phone",
+    restaurantId: state.restaurantId,
+    restaurantName: r.name || "المطعم",
+    restaurantPhone: r.phone || "",
+    restaurantLocation: { lat: rest.lat, lng: rest.lng },
+    restaurantAddress: getRestaurantAddress(),
+    customerPhone,
+    requestedCount: count,
+    acceptedCount: 0,
+    acceptedDriverIds: [],
+    status: drivers.length ? "offered" : "pending",
+    createdByUid: state.user.uid,
+    createdAt: serverTimestamp(),
+    lastSearchAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
+
+  const batch = writeBatch(db);
+  batch.set(reqRef, req);
+  addOffersToBatch(batch, reqRef.id, req, drivers);
+  await batch.commit();
+  return { id: reqRef.id, found: drivers.length };
+}
+
+// ---------- النافذة ----------
+window.selectRequestCount = function (n) {
+  reqSelectedCount = Math.min(REQ_MAX_DRIVERS, Math.max(1, Number(n) || 1));
+  document.querySelectorAll(".req-count-btn").forEach((b) =>
+    b.classList.toggle("active", Number(b.dataset.count) === reqSelectedCount));
+};
+
+window.openRequestDriverModal = function () {
+  if (!getRestaurantPoint()) {
+    return showToast("موقع المطعم غير مسجل. تواصل مع فريق Blink", "error");
+  }
+  const r = state.restaurantData || {};
+  const phoneInput = $("reqCustomerPhone");
+  if (phoneInput) phoneInput.value = "";
+  setText("reqPhoneError", "");
+  selectRequestCount(1);
+  setText("reqRestName", r.name || "—");
+  setText("reqRestPhone", r.phone || "—");
+  setText("reqRestAddress", getRestaurantAddress() || "الموقع محفوظ ✓");
+  openModal("requestDriverModal");
+};
+
+window.submitDriverRequest = async function () {
+  const btn = $("submitDriverRequestBtn");
+  if (!btn || btn.disabled) return;
+
+  const phone = normalizeMoroccoPhone($("reqCustomerPhone")?.value);
+  if (!phone) { setText("reqPhoneError", "أدخل رقماً مغربياً صحيحاً (مثال: 0612345678)"); return; }
+  setText("reqPhoneError", "");
+
+  if (state.driverRequests.some((r) => REQ_ACTIVE.includes(r.status) && r.customerPhone === phone)) {
+    return showToast("يوجد طلب سائق نشط لهذا الرقم", "warning");
+  }
+
+  btn.disabled = true;
+  try {
+    const res = await createDriverRequest(phone, reqSelectedCount);
+    closeModal("requestDriverModal");
+    if (res.found === 0) showToast("لا يوجد سائق متاح الآن. سنواصل البحث...", "warning");
+    else if (res.found < reqSelectedCount) showToast(`تم العثور على ${res.found} من أصل ${reqSelectedCount} سائقين`, "warning");
+    else showToast("تم إرسال الطلب للسائقين الأقرب");
+  } catch (err) {
+    console.error("Create driver request error:", err);
+    if (err.message === "NO_RESTAURANT_LOCATION") showToast("موقع المطعم غير مسجل", "error");
+    else if (err.code === "permission-denied") showToast("ليس لديك صلاحية. يجب تحديث Firestore Rules.", "error");
+    else showToast("تعذر إرسال الطلب", "error");
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+// ---------- المستمعات + المراقب ----------
+function setupDriverRequestListeners() {
+  const rid = state.restaurantId;
+  if (!rid) return;
+
+  const u1 = onSnapshot(
+    query(collection(db, "driver_requests"), where("restaurantId", "==", rid)),
+    (snap) => {
+      state.driverRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (toDate(b.createdAt)?.getTime() || Date.now()) - (toDate(a.createdAt)?.getTime() || Date.now()));
+      renderDriverRequests();
+    },
+    (err) => console.error("driver_requests listener:", err)
+  );
+  const u2 = onSnapshot(
+    query(collection(db, "driver_request_offers"), where("restaurantId", "==", rid)),
+    (snap) => {
+      state.requestOffers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderDriverRequests();
+    },
+    (err) => console.error("driver_request_offers listener:", err)
+  );
+  state.unsubscribers.push(u1, u2);
+
+  if (window.requestMonitorInterval) clearInterval(window.requestMonitorInterval);
+  window.requestMonitorInterval = setInterval(monitorDriverRequests, 10000);
+}
+
+async function monitorDriverRequests() {
+  if (!state.restaurantId) return;
+  for (const req of state.driverRequests) {
+    if (!REQ_ACTIVE.includes(req.status)) continue;
+    if (state.requestDispatching.has(req.id)) continue;
+    state.requestDispatching.add(req.id);
+    try { await processDriverRequest(req); }
+    catch (e) { console.warn("processDriverRequest:", e); }
+    finally { state.requestDispatching.delete(req.id); }
+  }
+}
+
+async function processDriverRequest(req) {
+  const now = Date.now();
+  const offers = state.requestOffers.filter((o) => o.requestId === req.id);
+
+  // 1) إنهاء العروض التي انتهت مهلتها
+  const expiredIds = new Set();
+  const expBatch = writeBatch(db);
+  offers.forEach((o) => {
+    if (o.status === "offered" && (toDate(o.expiresAt)?.getTime() || 0) < now - 3000) {
+      expiredIds.add(o.id);
+      expBatch.update(doc(db, "driver_request_offers", o.id), { status: "expired", updatedAt: serverTimestamp() });
+    }
+  });
+  if (expiredIds.size) await expBatch.commit();
+
+  // 2) اكتمال العدد: نراقب إنهاء المهمة فقط
+   // 2) انتهاء المهمة (كل السائقين أنهوا مهامهم) → completed
+  if (isRequestFinished(req, offers)) {
+    await finalizeRequest(req);
+    return;
+  }
+  if (req.status === "accepted") return; // اكتمل العدد: لا بحث عن بدلاء
+
+  // 3) البحث عن بدلاء (خلال نافذة البحث فقط)
+  const createdMs = toDate(req.createdAt)?.getTime() || now;
+  if (now - createdMs > REQ_SEARCH_WINDOW_MS) return;
+  if (!expiredIds.size && now - (requestLastSearch.get(req.id) || 0) < 15000) return;
+  requestLastSearch.set(req.id, now);
+
+  const live = offers.filter((o) =>
+    o.status === "offered" && !expiredIds.has(o.id) && (toDate(o.expiresAt)?.getTime() || 0) >= now - 3000).length;
+  const need = Number(req.requestedCount) - Number(req.acceptedCount || 0) - live;
+  if (need <= 0) return;
+
+  const drivers = await findNearestDrivers(new Set(offers.map((o) => o.driverId)), need);
+  if (!drivers.length) return;
+
+  const b = writeBatch(db);
+  addOffersToBatch(b, req.id, req, drivers);
+  if (req.status === "pending") {
+    b.update(doc(db, "driver_requests", req.id), { status: "offered", lastSearchAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  }
+  await b.commit();
+}
+
+// ---------- الإلغاء ----------
+function openConfirm(title, msg, cb) {
+  setText("confirmTitle", title);
+  setText("confirmMsg", msg);
+  const btn = $("confirmActionBtn");
+  if (!btn) return;
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try { await cb(); } finally { btn.disabled = false; closeModal("confirmModal"); }
+  };
+  openModal("confirmModal");
+}
+
+window.cancelDriverRequest = function (requestId) {
+  openConfirm("إلغاء الطلب", "سيتم إلغاء طلب السائقين وإشعار جميع السائقين المرتبطين به. متابعة؟", async () => {
+    try {
+      const req = state.driverRequests.find((r) => r.id === requestId);
+      if (!req || !REQ_ACTIVE.includes(req.status)) return;
+
+      const offersSnap = await getDocs(query(
+        collection(db, "driver_request_offers"),
+        where("requestId", "==", requestId),
+        where("restaurantId", "==", state.restaurantId)
+      ));
+
+      const batch = writeBatch(db);
+      batch.update(doc(db, "driver_requests", requestId), {
+        status: "cancelled", cancelledAt: serverTimestamp(), cancelledBy: state.user.uid,
+        cancelReason: "restaurant_cancelled", updatedAt: serverTimestamp()
+      });
+      offersSnap.forEach((s) => {
+        const st = s.data().status;
+        if (st === "offered" || st === "accepted") {
+          batch.update(s.ref, { status: "cancelled", cancelledAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        }
+      });
+      await batch.commit();
+      showToast("تم إلغاء الطلب", "warning");
+    } catch (err) {
+      console.error("Cancel driver request error:", err);
+      showToast("تعذر إلغاء الطلب", "error");
+    }
+  });
+};
+
+// ---------- العرض ---------
+
+// ---------- العرض ----------
+const finalizeTried = new Map();
+
+function offersOfRequest(r) {
+  return state.requestOffers.filter((o) => o.requestId === r.id);
+}
+
+// هل انتهت المهمة فعلاً؟ (كل من قبل أنهى مهمته ولا أحد ما زال في الطريق)
+function isRequestFinished(r, offers) {
+  if (!REQ_ACTIVE.includes(r.status)) return false;
+  const completed = offers.filter((o) => o.status === "completed").length;
+  if (!completed) return false;
+  if (offers.some((o) => o.status === "accepted")) return false;
+  if (completed >= Number(r.requestedCount || 1)) return true;
+  // العدد لم يكتمل: تنتهي فقط بعد انتهاء نافذة البحث وعدم وجود عروض حية
+  const createdMs = toDate(r.createdAt)?.getTime() || Date.now();
+  const searchOver = Date.now() - createdMs > REQ_SEARCH_WINDOW_MS;
+  const live = offers.some((o) => o.status === "offered" && (toDate(o.expiresAt)?.getTime() || 0) > Date.now());
+  return searchOver && !live;
+}
+
+function isActiveRequest(r) {
+  return REQ_ACTIVE.includes(r.status) && !isRequestFinished(r, offersOfRequest(r));
+}
+
+// يحفظ حالة completed مرة واحدة فقط (معاملة آمنة)، ووقت الانتهاء = آخر وقت أنهى فيه سائق مهمته
+async function finalizeRequest(req) {
+  if (Date.now() - (finalizeTried.get(req.id) || 0) < 30000) return;
+  finalizeTried.set(req.id, Date.now());
+  const offers = offersOfRequest(req);
+  const lastMs = Math.max(0, ...offers.map((o) => toDate(o.completedAt)?.getTime() || 0));
+  const completedAt = lastMs ? Timestamp.fromMillis(lastMs) : serverTimestamp();
+  try {
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, "driver_requests", req.id);
+      const snap = await tx.get(ref);
+      if (!snap.exists() || !REQ_ACTIVE.includes(snap.data().status)) return;
+      tx.update(ref, { status: "completed", completedAt, updatedAt: serverTimestamp() });
+    });
+  } catch (e) { console.warn("finalizeRequest:", e.code || e.message); }
+}
+
+function finalizeFinishedRequests() {
+  state.driverRequests.forEach((r) => {
+    if (isRequestFinished(r, offersOfRequest(r))) finalizeRequest(r);
+  });
+}
+
+function renderDriverRequests() {
+  finalizeFinishedRequests();
+  const box = $("driverRequestsList");
+  if (box) {
+    const active = state.driverRequests.filter(isActiveRequest);
+    box.innerHTML = active.length ?
+      `<div class="section-heading"><h2>طلبات السائقين</h2><span class="count-pill">${active.length}</span></div>` +
+      active.map(renderDriverRequestCard).join("") :
+      "";
+  }
+  renderDriverRequestHistory();
+  refreshIcons();
+}
+
+// ---------- الطلبات النشطة ----------
+function renderDriverRequestCard(r) {
+  const offers = offersOfRequest(r);
+  const working = offers.filter((o) => ["accepted", "completed"].includes(o.status));
+  const sent = offers.length;
+  const rejected = offers.filter((o) => o.status === "rejected").length;
+  const noReply = offers.filter((o) => o.status === "expired").length;
+  const need = Number(r.requestedCount || 1);
+  const got = Number(r.acceptedCount || 0);
+  const createdMs = toDate(r.createdAt)?.getTime() || Date.now();
+  const searchOver = Date.now() - createdMs > REQ_SEARCH_WINDOW_MS;
+  
+  let msg;
+  if (got >= need) msg = `<i data-lucide="check-circle-2" style="width:16px;height:16px;vertical-align:middle;color:#059669;"></i> اكتمل العدد المطلوب`;
+  else if (!sent) msg = searchOver ? "لم يتم العثور على أي سائق متاح" : "جاري البحث عن سائقين...";
+  else if (searchOver) msg = `<i data-lucide="alert-triangle" style="width:16px;height:16px;vertical-align:middle;color:#D97706;"></i> لم يكتمل العدد: قبل ${got} من ${need} (تم العثور على ${sent})`;
+  else msg = `بانتظار السائقين: قبل ${got} من ${need}`;
+  
+  const cell = (label, val, color = "var(--text)") =>
+    `<div style="flex:1;text-align:center;background:var(--surface-2,#F9FAFB);border-radius:10px;padding:8px 4px;">
+       <div style="font-size:10px;color:var(--text-secondary);">${label}</div>
+       <strong style="font-size:16px;color:${color};">${val}</strong></div>`;
+  
+  const driversHtml = working.map((o) => {
+    const live = o.status === "accepted";
+    const ph = String(o.driverPhone || "").replace(/[^\d+]/g, "");
+    const acceptedMs = toDate(o.acceptedAt)?.getTime() || null;
+    const arrivedMs = toDate(o.arrivedAt)?.getTime() || null;
+    
+    let stateHtml = "";
+    if (live && arrivedMs) {
+      stateHtml = `<div style="display:flex;align-items:center;gap:6px;margin-top:6px;padding:6px 10px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;color:#047857;font-size:12px;font-weight:700;">
+        <i data-lucide="check-circle-2" style="width:14px;height:14px;flex-shrink:0;"></i><span>وصل إلى المطعم ${formatTime(new Date(arrivedMs))}</span></div>`;
+    } else if (live && acceptedMs) {
+      const late = getPickupDelayMinutes(acceptedMs); // نفس دالة تأخر الطلبات العادية (مهلة 5 دقائق)
+      stateHtml = `<div class="req-delay" data-delay-start="${acceptedMs}" style="display:${late > 0 ? "flex" : "none"};align-items:center;gap:6px;margin-top:6px;padding:8px 10px;background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;color:#DC2626;font-size:12px;font-weight:800;">
+        <i data-lucide="alert-triangle" style="width:14px;height:14px;flex-shrink:0;"></i>
+        <span class="req-delay-text">تأخر السائق ${late} min</span></div>`;
+    }
+    
+    return `<div style="margin-top:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:10px;">
+        <span style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;"><span style="width:30px;height:30px;border-radius:50%;background:#fff;border:1.5px solid #059669;color:#059669;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i data-lucide="bike" style="width:16px;height:16px;"></i></span>${esc(o.driverName)}${o.status === "completed" ? ` <i data-lucide="check" style="width:14px;height:14px;vertical-align:middle;"></i>` : ""}</span>
+        ${live && ph ? `<a href="tel:${esc(ph)}" style="color:#16A34A;"><i data-lucide="phone" style="width:16px;height:16px;"></i></a>` : ""}
+      </div>
+      ${stateHtml}
+    </div>`;
+  }).join("");
+  
+  const anyLive = working.some((o) => o.status === "accepted");
+  
+  return `
+  <div class="order-card" style="margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <strong style="font-size:14px;"><i data-lucide="phone-call" style="width:14px;height:14px;vertical-align:middle;"></i> <span dir="ltr">${esc(r.customerPhone)}</span></strong>
+      <span class="order-status-badge ${r.status === "accepted" ? "completed" : "preparing"}">${esc(REQ_STATUS_LABELS[r.status] || r.status)}</span>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
+      ${cell("مطلوب", need)}${cell("أُرسل", sent)}${cell("قبل", got, "#059669")}${cell("رفض", rejected, "#DC2626")}${cell("لم يرد", noReply, "#B45309")}
+    </div>
+    <p style="margin:0 0 4px;font-size:13px;font-weight:700;">${msg}</p>
+    ${driversHtml}
+    <div class="order-actions" style="margin-top:10px;gap:8px;flex-wrap:wrap;">
+      ${anyLive ? `<button class="outline-btn" onclick="openRequestDriversMap('${r.id}')"><i data-lucide="map-pin"></i> السائقون على الخريطة</button>` : ""}
+      <button class="danger-btn" onclick="cancelDriverRequest('${r.id}')"><i data-lucide="x"></i> إلغاء الطلب</button>
+    </div>
+  </div>`;
+}
+
+// ---------- سجل المهام المنتهية (مكتملة / ملغاة) داخل صفحة «مكتملة وملغاة» ----------
+function renderDriverRequestHistory() {
+  const host = $("completedOrdersList");
+  if (!host) return;
+  let box = $("completedDriverRequestsList");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "completedDriverRequestsList";
+    host.insertAdjacentElement("afterend", box);
+  }
+  const filter = document.querySelector("#view-completed .filter-chip.active")?.dataset.filter || "all";
+  const done = state.driverRequests.filter((r) => !isActiveRequest(r));
+  let list = done;
+  if (filter === "delivered") list = done.filter((r) => r.status !== "cancelled");
+  else if (filter === "cancelled") list = done.filter((r) => r.status === "cancelled");
+  else if (filter === "rejected") list = [];
+  
+  if (!list.length) { box.innerHTML = ""; return; }
+  box.innerHTML =
+    `<div class="section-heading" style="margin-top:20px;"><h2>مهام طلب السائق</h2><span class="count-pill">${list.length}</span></div>` +
+    list.slice(0, 30).map(renderDriverRequestHistoryCard).join("");
+  refreshIcons();
+}
+
+function renderDriverRequestHistoryCard(r) {
+  const offers = offersOfRequest(r);
+  const cancelled = r.status === "cancelled";
+  const drivers = offers.filter((o) => o.acceptedAt);
+  const t = (v) => { const d = toDate(v); return d ? formatTime(d) : "—"; };
+  const endValue = cancelled ? r.cancelledAt : (r.completedAt || offers.find((o) => o.completedAt)?.completedAt);
+  
+  const rows = drivers.map((o) => {
+    const acc = toDate(o.acceptedAt)?.getTime();
+    const arr = toDate(o.arrivedAt)?.getTime();
+    const lateMin = acc && arr ? Math.floor((arr - acc - PICKUP_GRACE_MS) / 60000) : 0;
+    return `<div style="padding:8px 10px;background:var(--surface-2,#F9FAFB);border:1px solid var(--border,#E5E7EB);border-radius:10px;margin-top:6px;font-size:12px;">
+      <div style="display:flex;align-items:center;gap:6px;font-weight:800;font-size:13px;margin-bottom:4px;"><i data-lucide="bike" style="width:15px;height:15px;color:#059669;"></i>${esc(o.driverName)}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--text-secondary);">
+        <span>قبل: <strong>${t(o.acceptedAt)}</strong></span>
+        <span>وصل: <strong>${t(o.arrivedAt)}</strong></span>
+        <span>أنهى: <strong>${t(o.completedAt)}</strong></span>
+        ${lateMin > 0 ? `<span style="color:#DC2626;font-weight:700;">تأخر ${lateMin} min</span>` : ""}
+      </div></div>`;
+  }).join("");
+  
+  return `
+  <div class="order-card" style="margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+      <strong style="font-size:14px;"><i data-lucide="phone-call" style="width:14px;height:14px;vertical-align:middle;"></i> <span dir="ltr">${esc(r.customerPhone)}</span></strong>
+      <span class="order-status-badge ${cancelled ? "cancelled" : "completed"}">${cancelled ? "ملغى" : "منتهية"}</span>
+    </div>
+    <div style="font-size:12px;color:var(--text-secondary);">
+      <span>${esc(r.restaurantName || "")}</span> ·
+      <span>أُرسل: <strong>${formatDateTime(r.createdAt)}</strong></span> ·
+      <span>${cancelled ? "ألغي" : "انتهى"}: <strong>${formatDateTime(endValue)}</strong></span>
+    </div>
+    <div style="font-size:12px;margin-top:4px;">المطلوب ${Number(r.requestedCount || 1)} · قبل ${drivers.length}</div>
+    ${rows}
+  </div>`;
+}
+
+// ---------- تحديث عدّاد التأخر مباشرة (بدون إعادة رسم) ----------
+function updateRequestDelays() {
+  document.querySelectorAll(".req-delay").forEach((el) => {
+    const start = parseInt(el.getAttribute("data-delay-start"), 10);
+    if (!Number.isFinite(start)) return;
+    const late = getPickupDelayMinutes(start);
+    el.style.display = late > 0 ? "flex" : "none";
+    const text = el.querySelector(".req-delay-text");
+    if (text && late > 0) text.textContent = `تأخر السائق ${late} min`;
+  });
+}
+setInterval(updateRequestDelays, 5000);
+
+// إعادة رسم سجل المهام عند الضغط على أزرار التصفية (الكل / مكتملة / ملغاة / مرفوضة)
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#view-completed .filter-chip")) renderDriverRequestHistory();
+});
+
+// ---------- خريطة السائقين المقبولين ----------
+let reqMap = null, reqMapMarkers = {}, reqMapTimer = null;
+
+function makeMapPin(icon, kind) {
+  const el = document.createElement("div");
+  el.className = `map-pin ${kind}`;
+  el.innerHTML = `<i data-lucide="${icon}"></i>`;
+  return el;
+}
+
+window.closeRequestMap = function () {
+  $("requestMapModal")?.classList.add("hidden");
+  if (reqMapTimer) { clearInterval(reqMapTimer); reqMapTimer = null; }
+  if (reqMap) { try { reqMap.remove(); } catch (_) {} reqMap = null; }
+  reqMapMarkers = {};
+};
+
+window.openRequestDriversMap = function (requestId) {
+  if (!window.maplibregl) return showToast("تعذر تحميل الخريطة", "error");
+  const rest = getRestaurantPoint();
+  if (!rest) return showToast("موقع المطعم غير مسجل", "error");
+
+  if (!$("requestMapModal")) {
+    document.body.insertAdjacentHTML("beforeend", `
+      <div id="requestMapModal" class="modal-overlay hidden">
+        <div class="modal-card" style="width:95%;max-width:600px;height:80vh;display:flex;flex-direction:column;">
+          <div class="modal-header"><h3><i data-lucide="map-pin"></i> السائقون</h3>
+            <button type="button" class="icon-btn" onclick="closeRequestMap()"><i data-lucide="x"></i></button></div>
+          <div class="modal-body" style="flex:1;padding:0;"><div id="requestMapContainer" style="width:100%;height:100%;min-height:320px;"></div></div>
+        </div></div>`);
+    refreshIcons();
+  }
+  $("requestMapModal").classList.remove("hidden");
+
+  setTimeout(() => {
+    if (reqMapTimer) clearInterval(reqMapTimer);
+    if (reqMap) { try { reqMap.remove(); } catch (_) {} }
+    reqMapMarkers = {};
+    reqMap = new maplibregl.Map({
+      container: "requestMapContainer",
+      style: "https://tiles.openfreemap.org/styles/liberty",
+      center: [rest.lng, rest.lat], zoom: 13
+    });
+      new maplibregl.Marker({ element: makeMapPin("store", "rest") }).setLngLat([rest.lng, rest.lat])
+      .setPopup(new maplibregl.Popup({ offset: 24 }).setText(state.restaurantData?.name || "المطعم")).addTo(reqMap);
+    refreshIcons();
+
+    let fitted = false;
+    const refresh = async () => {
+      const mine = state.requestOffers.filter((o) => o.requestId === requestId && o.status === "accepted");
+      const pts = [[rest.lng, rest.lat]];
+      for (const o of mine) {
+        try {
+          const s = await getDoc(doc(db, "drivers", o.driverId));
+          const p = getLatLng(s.data()?.location);
+          if (!p || !reqMap) continue;
+          pts.push([p.lng, p.lat]);
+                if (reqMapMarkers[o.driverId]) reqMapMarkers[o.driverId].setLngLat([p.lng, p.lat]);
+          else {
+            reqMapMarkers[o.driverId] = new maplibregl.Marker({ element: makeMapPin("bike", "driver") }).setLngLat([p.lng, p.lat])
+              .setPopup(new maplibregl.Popup({ offset: 24 }).setText(o.driverName || "سائق")).addTo(reqMap);
+            refreshIcons();
+          }
+        } catch (_) {}
+      }
+      if (!fitted && pts.length > 1 && reqMap) {
+        fitted = true;
+        const b = new maplibregl.LngLatBounds(pts[0], pts[0]);
+        pts.forEach((p) => b.extend(p));
+        reqMap.fitBounds(b, { padding: 60, maxZoom: 15 });
+      }
+    };
+    refresh();
+    reqMapTimer = setInterval(refresh, 5000);
+  }, 320);
+};
