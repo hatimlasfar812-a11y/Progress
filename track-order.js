@@ -18,13 +18,19 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
 
-/* ===== CONSTANTES (estimation basée sur la vraie distance) ===== */
-const SPEED_KMH = 22;          // vitesse moyenne d'un livreur en ville
-const ROAD_FACTOR = 1.3;       // la route est plus longue que la ligne droite
-const PREP_MINUTES = 15;       // temps de préparation par défaut
-const PICKUP_BUFFER = 5;       // temps pour que le livreur récupère la commande
-const STALE_SECONDS = 120;     // on ignore une position plus vieille que 2 min
-const OVERDUE_MINUTES = 120;   // au-delà: on n'affiche plus d'estimation
+/* ===== CONSTANTES ===== */
+const SPEED_KMH = 22; // تقدير احتياطي فقط (إذا تعذر حساب مسار الطريق)
+const ROAD_FACTOR = 1.3; // تقدير احتياطي فقط
+const STALE_SECONDS = 120; // نتجاهل موقعاً أقدم من دقيقتين
+const OVERDUE_MINUTES = 120; // بعدها لا نعرض تقديراً
+
+// حساب مسار الطريق (OSRM). يمكن تبديل العنوان لاحقاً بخادمك الخاص
+const ROUTE_API = "https://router.project-osrm.org/route/v1/driving/";
+const ROUTE_TIMEOUT_MS = 6000;
+const ROUTE_MOVE_METERS = 150; // نعيد الحساب فقط إذا تحرك السائق أكثر من 150 م
+const ROUTE_MIN_GAP_MS = 20000; // وبفاصل لا يقل عن 20 ثانية
+const ROUTE_RETRY_MS = 60000; // بعد أي فشل ننتظر دقيقة
+
 
 /* ===== STATE ===== */
 let orderId = null;
@@ -248,52 +254,118 @@ async function loadPlace() {
   renderETA();
 }
 
-/* ===== ETA (حساب حقيقي من المسافة) ===== */
+/* ===== ETA ===== */
 function parseMinutes(text, fallback) {
   const nums = String(text || "").match(/\d+/g);
   return nums ? Math.max(...nums.map(Number)) : fallback;
 }
 
+/* 1) وقت التحضير: يحدده المطعم فقط (بدون قيمة افتراضية) */
+/* 1) وقت التحضير: يحدده المطعم فقط (الحقل preparationTime في وثيقة الطلب) */
+function getPrepMinutes() {
+  const m = Number(orderData?.preparationTime);
+  return Number.isFinite(m) && m > 0 ? Math.round(m) : null;
+}
+
+/* 2) وقت التوصيل: مسار الطريق الفعلي بعد استلام السائق */
+let routeInfo = null; // { from, to, km, minutes, at }
+let routeBusy = false;
+let routeFailedAt = 0;
+
+const metersBetween = (a, b) => distanceKm(a, b) * 1000;
+
+// نقطة الانطلاق: موقع السائق إن وُجد، وإلا موقع المطعم
+function routeOrigin() {
+  return driverLoc || getPlaceCoords();
+}
+
+function routeIsUsable(from, to) {
+  return !!routeInfo &&
+    metersBetween(routeInfo.to, to) < 30 &&
+    metersBetween(routeInfo.from, from) < 300;
+}
+
+async function refreshRoute() {
+  const to = getCustomerCoords();
+  const from = routeOrigin();
+  if (!to || !from || routeBusy) return;
+  if (Date.now() - routeFailedAt < ROUTE_RETRY_MS) return;
+  
+  if (routeInfo && metersBetween(routeInfo.to, to) < 30) {
+    const moved = metersBetween(routeInfo.from, from);
+    if (moved < ROUTE_MOVE_METERS || Date.now() - routeInfo.at < ROUTE_MIN_GAP_MS) return;
+  }
+  
+  routeBusy = true;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ROUTE_TIMEOUT_MS);
+  
+  try {
+    const url = ROUTE_API + from.lng + "," + from.lat + ";" + to.lng + "," + to.lat + "?overview=false";
+    const res = await fetch(url, { signal: ctrl.signal });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const r = data?.routes?.[0];
+    if (data?.code !== "Ok" || !r || !Number.isFinite(r.duration) || !Number.isFinite(r.distance)) {
+      throw new Error("no route");
+    }
+    routeInfo = { from, to, km: r.distance / 1000, minutes: r.duration / 60, at: Date.now() };
+    routeFailedAt = 0;
+  } catch (err) {
+    console.warn("Route:", err);
+    routeFailedAt = Date.now();
+  } finally {
+    clearTimeout(timer);
+    routeBusy = false;
+  }
+  renderETA();
+}
+
 function calculateETA() {
   const status = getStatus();
   if (isTerminal(status)) return { minutes: 0, progress: 100, note: "" };
-
-  const customer = getCustomerCoords();
-  const placePt = getPlaceCoords();
+  
   const created = toDate(orderData.createdAt);
   const elapsed = created ? (Date.now() - created.getTime()) / 60000 : 0;
-
+  
   if (elapsed > OVERDUE_MINUTES) {
     return { minutes: null, progress: 95, note: "الطلب يستغرق وقتاً أطول من المعتاد، تواصل مع الدعم" };
   }
-
-  let remaining = null;
-  let note = "";
-
-  if (driverLoc && customer && TO_CUSTOMER_STATUSES.includes(status)) {
-    // السائق يحمل الطلب: المسافة الحقيقية بينه وبين العميل
-    const km = distanceKm(driverLoc, customer);
-    remaining = travelMinutes(km);
-    note = "السائق يبعد عنك " + formatKm(km);
-  } else if (placePt && customer) {
-    const km = distanceKm(placePt, customer);
-    const travel = travelMinutes(km);
-    const before = ["pending", "confirmed", "preparing"].includes(status);
-    const wait = before ? Math.max(PREP_MINUTES - elapsed, 0) + PICKUP_BUFFER : PICKUP_BUFFER;
-    remaining = Math.ceil(wait + travel);
-    note = "المسافة بين المطعم وعنوانك " + formatKm(km);
-  } else {
-    const total = parseMinutes(place?.deliveryTime, 0);
-    if (total > 0) remaining = Math.ceil(total - elapsed);
+  
+  // بعد استلام السائق للطلب: وقت التوصيل المتوقع
+  if (TO_CUSTOMER_STATUSES.includes(status)) {
+    const customer = getCustomerCoords();
+    const from = routeOrigin();
+    if (!customer || !from) return { minutes: null, progress: 70, note: "" };
+    
+    let minutes, note;
+    if (routeIsUsable(from, customer)) {
+      minutes = Math.max(1, Math.ceil(routeInfo.minutes) + 1);
+      note = "المسافة عبر الطريق " + formatKm(routeInfo.km);
+    } else {
+      const km = distanceKm(from, customer);
+      minutes = Math.max(1, travelMinutes(km));
+      note = "تقدير تقريبي (" + formatKm(km) + " في خط مستقيم)";
+    }
+    const progress = Math.min(95, Math.max(70, Math.round((elapsed / (elapsed + minutes)) * 100)));
+    return { minutes, progress, note };
   }
-
-  if (remaining === null || remaining <= 0) {
-    return { minutes: null, progress: 95, note };
+  
+  // قبل الاستلام: وقت التحضير الذي حدده المطعم
+  if (["pending", "confirmed", "preparing"].includes(status)) {
+    const prep = getPrepMinutes();
+    if (prep) {
+      return {
+        minutes: prep,
+        progress: Math.min(60, Math.round((elapsed / prep) * 60)),
+        note: "وقت التحضير الذي حدده المطعم"
+      };
+    }
+    return { minutes: null, progress: 5, note: "في انتظار تحديد المطعم لوقت التحضير" };
   }
-
-  remaining = Math.max(2, remaining);
-  const progress = Math.min(95, Math.round((elapsed / (elapsed + remaining)) * 100));
-  return { minutes: remaining, progress, note };
+  
+  // ready / searching_driver / assigned / accepted
+  return { minutes: null, progress: 65, note: "سيظهر وقت التوصيل بعد استلام السائق للطلب" };
 }
 
 /* ===== RENDER ===== */
@@ -314,6 +386,7 @@ function renderHeader() {
 
 function renderETA() {
   if (!orderData) return;
+  if (TO_CUSTOMER_STATUSES.includes(getStatus())) refreshRoute(); // ← الجديد
   const { minutes, progress, note } = calculateETA();
 
   $("etaMinutes").textContent = minutes === null ? "—" : minutes;
@@ -462,8 +535,14 @@ function triggerConfetti() {
 
 let mapCreated = false;
 
+// علامة المطعم تظهر فقط قبل استلام السائق للطلب (حسب status الحقيقي في Firestore)
+function placeForMap() {
+  const s = getStatus();
+  return (TO_CUSTOMER_STATUSES.includes(s) || s === "delivered") ? null : getPlaceCoords();
+}
+
 function allPoints() {
-  return [getCustomerCoords(), getPlaceCoords(), driverLoc].filter(Boolean);
+  return [getCustomerCoords(), placeForMap(), driverLoc].filter(Boolean);
 }
 
 // ارتفاع الجزء الذي تغطيه الورقة السفلية، حتى لا تختفي النقاط تحتها
@@ -484,7 +563,7 @@ function hideMapUi() {
 
 function ensureMap() {
   const customer = getCustomerCoords();
-  const placePt = getPlaceCoords();
+ const placePt = placeForMap();
   const pts = allPoints();
   window.__mapDbg = { pts: pts.length, created: mapCreated, ml: !!window.maplibregl, tm: !!window.BlinkTrackingMap };
   
