@@ -88,7 +88,7 @@
     var css =
       ".blink-pin{width:40px;height:40px;border-radius:50%;background:#fff;border:3px solid var(--c,#059669);" +
       "display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;" +
-      "box-shadow:0 2px 8px rgba(0,0,0,.28);box-sizing:border-box;user-select:none}" +
+     
             "box-shadow:0 2px 8px rgba(0,0,0,.28);box-sizing:border-box;user-select:none}" +
       ".blink-pin svg{display:block;flex:none;pointer-events:none}" +
       ".blink-pin.driver{animation:blinkPulse 2s infinite}" +
