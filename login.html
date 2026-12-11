@@ -1,108 +1,103 @@
 <!DOCTYPE html>
-<html lang="en" dir="ltr" id="htmlRoot">
+<html lang="ar" dir="rtl" id="htmlRoot">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#F8FAFC">
-    <meta name="description" content="Sign in to your Blink account and enjoy a seamless delivery experience.">
-    <title>Sign In | Blink</title>
-    
-    <!-- Theme & Language Manager -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#F3FCF7">
+    <meta name="description" content="سجل الدخول إلى حسابك في Blink واستمتع بتجربة توصيل سلسة.">
+    <title>تسجيل الدخول | Blink</title>
     <script src="core.js"></script>
-
-    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
-
-    <!-- Authentication Styles -->
-    <link rel="stylesheet" href="login.css">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js">
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js">
+    <link rel="stylesheet" href="login.css?v=4">
 </head>
-<body>
-
-<main class="auth-wrapper">
-    <section class="auth-container" aria-label="Blink authentication">
-        
-        <!-- Brand & Header -->
-        <header class="auth-header">
-            <div class="brand">
-                <img src="Blink1.png" alt="Blink Logo" class="brand-logo-img" width="190" height="54">
-            </div>
-            <h1 class="auth-title" data-i18n="welcome">Welcome Back</h1>
-            <p class="auth-subtitle" data-i18n="subtitle">Sign in to continue to Blink</p>
+<body class="is-checking">
+<div id="authLoader" class="auth-loader" role="status" aria-label="جاري التحميل">
+    <span class="spinner" aria-hidden="true"></span>
+</div>
+<main class="screen-wrap">
+    <section id="view-signin" class="screen active" aria-labelledby="signinTitle">
+        <div class="top-row">
+            <button type="button" id="backSignin" class="icon-circle js-lock" aria-label="رجوع"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+            <img src="Blink1.png" alt="Blink" class="top-logo" height="26">
+            <span class="top-spacer" aria-hidden="true"></span>
+        </div>
+        <header class="head">
+            <h1 id="signinTitle">مرحباً بعودتك</h1>
+            <p>سجل الدخول برقم هاتفك لمتابعة طلباتك.</p>
         </header>
-
-        <!-- Authentication Actions -->
-        <section class="auth-actions" aria-label="Sign in options">
-            <!-- Google Login -->
-            <button type="button" id="googleLogin" class="btn btn-outline">
-                <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="google-icon" width="20" height="20">
-                <span data-i18n="continue_google">Continue with Google</span>
-            </button>
-
-            <!-- Divider -->
-            <div class="divider" role="separator">
-                <span data-i18n="or">or</span>
+        <form id="signinForm" novalidate onsubmit="return false">
+            <div class="field">
+                <label for="signinName">الاسم الكامل</label>
+                <input type="text" id="signinName" name="name" autocomplete="name" placeholder="أدخل اسمك الكامل">
+                <p class="field-error hidden" id="errSigninName" role="alert"></p>
             </div>
-
-            <!-- Phone Login -->
-            <button type="button" id="phoneLogin" class="btn btn-primary">
-                <i data-lucide="smartphone" class="btn-icon" aria-hidden="true"></i>
-                <span data-i18n="continue_phone">Continue with Phone</span>
-            </button>
-        </section>
-
-        <!-- Phone Authentication Form (Hidden by default) -->
-        <form id="phoneForm" class="phone-form hidden" onsubmit="return false;">
-            <div class="input-wrapper">
-                <i data-lucide="phone" class="input-icon" aria-hidden="true"></i>
-                <input type="tel" id="phoneInput" name="phone" placeholder="+212 6 XX XX XX XX" autocomplete="tel" inputmode="tel" aria-label="Phone number">
+            <div class="field">
+                <label for="signinPhone">رقم الهاتف</label>
+                <input type="tel" id="signinPhone" name="phone" dir="ltr" inputmode="tel" autocomplete="tel" placeholder="06 12 34 56 78">
+                <p class="field-error hidden" id="errSigninPhone" role="alert"></p>
             </div>
-            <button type="button" id="sendCodeBtn" class="btn btn-primary btn-full" data-i18n="continue_btn">
-                Continue
-            </button>
-            <button type="button" id="cancelPhoneBtn" class="btn btn-text" data-i18n="cancel">
-                Cancel
-            </button>
+            <div class="options-row">
+                <label class="check-row">
+                    <input type="checkbox" id="rememberMe" checked autocomplete="off">
+                    <span class="check-box" aria-hidden="true"></span>
+                    <span>تذكرني</span>
+                </label>
+            </div>
+            <button type="submit" id="signinBtn" class="btn btn-primary js-lock"><span>متابعة برقم الهاتف</span></button>
         </form>
-
-        <!-- Firebase reCAPTCHA -->
-        <div id="recaptcha-container" class="recaptcha-container"></div>
-
-        <!-- Authentication Error -->
-        <div id="errorMessage" class="alert alert-error hidden" role="alert" aria-live="polite"></div>
-
-        <!-- Footer -->
-        <footer class="auth-footer">
-            <div class="features-row">
-                <div class="feature-item">
-                    <i data-lucide="shield-check" class="feat-icon" aria-hidden="true"></i>
-                    <span data-i18n="feat2_title">Secure Account</span>
-                </div>
-                <div class="feature-item">
-                    <i data-lucide="map-pin" class="feat-icon" aria-hidden="true"></i>
-                    <span data-i18n="feat3_title">Live Tracking</span>
-                </div>
-            </div>
-            <p class="policy-text" data-i18n="policy">
-                By continuing you agree to our <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>.
-            </p>
-        </footer>
-
+        <div class="divider" role="separator"><span>أو</span></div>
+        <button type="button" id="googleSignin" class="btn btn-soft js-lock">
+            <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="" class="btn-icon" width="20" height="20">
+            <span>المتابعة عبر Google</span>
+        </button>
+        <div id="alert-signin" class="alert hidden" role="alert" aria-live="polite"></div>
+        <div class="bottom">
+            <p class="policy">بالمتابعة فإنك توافق على <a href="terms.html">الشروط</a> و<a href="privacy.html">سياسة الخصوصية</a>.</p>
+        </div>
     </section>
+    <section id="view-otp" class="screen" aria-labelledby="otpTitle">
+        <div class="top-row">
+            <button type="button" id="backOtp" class="icon-circle js-lock" aria-label="رجوع"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+            <img src="Blink1.png" alt="Blink" class="top-logo" height="26">
+            <span class="top-spacer" aria-hidden="true"></span>
+        </div>
+        <header class="head">
+            <h1 id="otpTitle">رمز التحقق</h1>
+            <p>تم إرسال رمز التحقق برسالة نصية إلى <bdi id="otpPhone" class="otp-phone" dir="ltr"></bdi></p>
+        </header>
+        <form id="otpForm" novalidate onsubmit="return false">
+            <div class="field">
+                <label for="otpInput">رمز التحقق</label>
+                <input type="text" id="otpInput" name="code" class="otp-input" dir="ltr" inputmode="numeric" autocomplete="one-time-code" placeholder="أدخل الرمز">
+                <p class="field-error hidden" id="errOtp" role="alert"></p>
+            </div>
+            <button type="submit" id="confirmBtn" class="btn btn-primary js-lock"><span>تأكيد</span></button>
+        </form>
+        <p class="resend-line">
+            <span id="resendText" class="hidden"></span>
+            <button type="button" id="resendBtn" class="link-btn js-lock hidden">إعادة إرسال الرمز</button>
+        </p>
+        <div id="alert-otp" class="alert hidden" role="alert" aria-live="polite"></div>
+        <div class="bottom">
+            <button type="button" id="otpToSignin" class="link-btn js-lock">العودة إلى تسجيل الدخول</button>
+        </div>
+    </section>
+    <div id="recaptcha-container" class="recaptcha-container"></div>
 </main>
-
-<!-- Initialize Icons -->
+<script type="module" src="login.js?v=5"></script>
 <script>
-    if (window.lucide) {
-        window.lucide.createIcons();
-    }
+/* إن تعذر تحميل الوحدات (CDN محجوب مثلاً) لا نترك المستخدم أمام دوّامة دائمة */
+setTimeout(function () {
+  if (window.__blinkLogin) return;
+  document.body.classList.remove("is-checking");
+  var a = document.getElementById("alert-signin");
+  a.textContent = "تعذر تحميل الصفحة. تحقق من الشبكة ثم أعد تحميلها.";
+  a.classList.remove("hidden");
+}, 10000);
 </script>
-
-<!-- Firebase Authentication Logic -->
-<script type="module" src="login.js"></script>
 </body>
 </html>
