@@ -25,21 +25,21 @@
 </head>
 <body>
     
-    <!-- 🗺️ الخريطة في الخلفية -->
+    <!-- الخريطة كخلفية -->
     <div id="mapContainer"></div>
     
-    <!-- 📍 الدبوس الثابت في منتصف الخريطة -->
+    <!-- الدبوس الثابت في المنتصف -->
     <div class="center-pin">
         <div class="pin-icon"><i data-lucide="map-pin"></i></div>
         <div class="pin-shadow"></div>
     </div>
     
-    <!-- ⬆️ زر الرجوع (عائم) -->
-    <button class="floating-back-btn" onclick="history.back()" aria-label="رجوع">
+    <!-- زر الإغلاق العائم (X) -->
+    <button class="floating-close-btn" onclick="history.back()" aria-label="إغلاق">
         <i data-lucide="x"></i>
     </button>
     
-    <!-- 📋 اللوحة السفلية (Bottom Sheet) -->
+    <!-- اللوحة السفلية -->
     <div class="bottom-sheet" id="bottomSheet">
         <div class="sheet-handle"></div>
         <div class="sheet-content">
@@ -51,10 +51,8 @@
                 <div class="loc-details">
                     <strong>موقعي الحالي</strong>
                     <span id="currentAddressText">جاري تحديد الموقع...</span>
-                    <div class="missing-details-badge hidden" id="missingDetailsBadge">
-                        <i data-lucide="alert-triangle"></i> تفاصيل العنوان ناقصة
-                    </div>
                 </div>
+                <i data-lucide="chevron-left" class="loc-arrow"></i>
             </div>
             
             <div class="divider-line"></div>
@@ -73,7 +71,7 @@
     </div>
     
     <!-- ========================================== -->
-    <!-- المودالات الحالية (إضافة وتعديل العناوين) - لا تغيرها -->
+    <!-- المودالات (إضافة وتعديل) - يرجى إبقاءها كما هي -->
     <!-- ========================================== -->
     
     <!-- Modal: Add / Edit Address -->
