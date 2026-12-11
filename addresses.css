@@ -1,387 +1,816 @@
 /* =========================================
-   BLINK — My Addresses (Green Identity)
+   BLINK — ADDRESSES & MAP (GLOVO STYLE)
 ========================================= */
 
 :root {
-    --brand: #059669;
-    --brand-hover: #047857;
-    --bg-body: #F8FAFC;
-    --bg-card: #FFFFFF;
-    --text-main: #111827;
-    --text-muted: #6B7280;
-    --border-color: #E5E7EB;
-    --input-bg: #F3F4F6;
-    --danger: #DC2626;
-    --radius-lg: 16px;
-    --radius-md: 12px;
-    --radius-sm: 8px;
-    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-    --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-light: #ECFDF5;
+  --text-main: #111827;
+  --text-muted: #6B7280;
+  --bg-body: #F3F4F6;
+  --bg-card: #FFFFFF;
+  --border: #E5E7EB;
+  --danger: #EF4444;
+  --shadow-sm: 0 1px 3px rgba(0,0,0,0.1);
+  --shadow-md: 0 4px 12px rgba(0,0,0,0.15);
+  --shadow-up: 0 -4px 20px rgba(0,0,0,0.08);
+  --font-family: 'Cairo', sans-serif;
 }
 
-[data-theme="dark"] {
-    --bg-body: #0F172A;
-    --bg-card: #1E293B;
-    --text-main: #F8FAFC;
-    --text-muted: #94A3B8;
-    --border-color: #334155;
-    --input-bg: #0F172A;
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: var(--font-family);
+  -webkit-tap-highlight-color: transparent;
 }
 
-* { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Cairo', sans-serif; -webkit-tap-highlight-color: transparent; }
-body { background-color: var(--bg-body); color: var(--text-main); min-height: 100vh; display: flex; flex-direction: column; transition: background 0.3s; }
+body {
+  background-color: var(--bg-body);
+  overflow: hidden;
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+  color: var(--text-main);
+}
 
-/* ===== Header ===== */
-.app-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; background: var(--bg-card); border-bottom: 1px solid var(--border-color); position: sticky; top: 0; z-index: 10; padding-top: max(16px, env(safe-area-inset-top)); }
-.app-header h1 { font-size: 18px; font-weight: 700; }
-.header-btn { width: 40px; height: 40px; border-radius: 50%; border: none; background: var(--input-bg); color: var(--text-main); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background 0.2s; }
-.header-btn:active { transform: scale(0.95); }
-.header-spacer { width: 40px; }
-
-/* ===== Container ===== */
-.container { padding: 20px; max-width: 600px; margin: 0 auto; width: 100%; flex: 1; }
-
-/* ===== Stats Bar ===== */
-.stats-bar { display: flex; gap: 12px; margin-bottom: 20px; }
-.stat-item { flex: 1; background: var(--bg-card); border: 1px solid var(--border-color); padding: 12px; border-radius: var(--radius-md); display: flex; align-items: center; gap: 10px; }
-.stat-icon { width: 32px; height: 32px; border-radius: 8px; background: #ECFDF5; color: var(--brand); display: flex; align-items: center; justify-content: center; }
-[data-theme="dark"] .stat-icon { background: rgba(16, 185, 129, 0.15); }
-.stat-icon i { width: 16px; height: 16px; }
-.stat-info span { font-size: 13px; color: var(--text-muted); }
-.stat-info strong { color: var(--text-main); font-size: 15px; }
-
-/* ===== Buttons ===== */
-.btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px; border-radius: var(--radius-md); font-size: 15px; font-weight: 600; border: none; cursor: pointer; transition: all 0.2s; font-family: inherit; }
-.btn:active { transform: scale(0.98); }
-.btn-primary { background: var(--brand); color: #fff; box-shadow: 0 4px 12px rgba(5, 150, 105, 0.2); }
-.btn-primary:hover { background: var(--brand-hover); }
-.btn-outline { background: transparent; border: 1px solid var(--border-color); color: var(--text-main); }
-.btn-danger { background: var(--danger); color: #fff; }
-.btn-full { width: 100%; margin-bottom: 24px; }
-.btn i { width: 18px; height: 18px; }
-
-/* ===== Addresses List ===== */
-.addresses-list { display: flex; flex-direction: column; gap: 12px; }
-.address-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 16px; display: flex; gap: 14px; align-items: flex-start; position: relative; animation: fadeUp 0.3s ease; }
-@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-.address-card.is-default { border-color: var(--brand); background: #F0FDF4; }
-[data-theme="dark"] .address-card.is-default { background: rgba(16, 185, 129, 0.05); }
-
-.address-icon { width: 44px; height: 44px; border-radius: 12px; background: var(--input-bg); color: var(--text-muted); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.address-card.is-default .address-icon { background: var(--brand); color: #fff; }
-
-.address-info { flex: 1; }
-.address-info h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
-.badge-default { font-size: 10px; background: var(--brand); color: #fff; padding: 2px 6px; border-radius: 4px; font-weight: 500; }
-.address-info p { font-size: 13px; color: var(--text-muted); margin-bottom: 4px; line-height: 1.4; }
-.address-info .phone-text { font-size: 12px; font-weight: 600; color: var(--text-main); display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }
-
-.address-actions { display: flex; gap: 8px; }
-.action-btn { width: 32px; height: 32px; border-radius: 8px; border: none; background: var(--input-bg); color: var(--text-muted); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: 0.2s; }
-.action-btn:hover { background: var(--border-color); color: var(--text-main); }
-.action-btn.delete:hover { background: #FEF2F2; color: var(--danger); }
-.action-btn i { width: 16px; height: 16px; }
-
-/* ===== Empty State ===== */
-.empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }
-.empty-state i { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.5; }
-
-/* ===== Modals ===== */
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
-.modal-overlay:not(.hidden) { opacity: 1; pointer-events: auto; }
-.modal-card { background: var(--bg-card); width: 100%; max-width: 500px; border-radius: 24px 24px 0 0; padding: 20px; transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); max-height: 90vh; overflow-y: auto; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
-.modal-overlay:not(.hidden) .modal-card { transform: translateY(0); }
-.modal-sm { border-radius: 20px; padding: 24px; text-align: center; max-width: 320px; margin: auto; }
-
-.modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.modal-header h2 { font-size: 18px; font-weight: 700; }
-.modal-footer { display: flex; gap: 12px; margin-top: 24px; }
-.modal-footer .btn { flex: 1; }
-
-/* ===== Form Elements ===== */
-.form-group { margin-bottom: 16px; }
-.form-group label { display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 8px; }
-.input-wrapper { position: relative; display: flex; align-items: center; }
-.input-icon { position: absolute; right: 14px; width: 18px; height: 18px; color: var(--text-muted); }
-.input-wrapper input { width: 100%; padding: 14px 40px 14px 14px; background: var(--input-bg); border: 1px solid transparent; border-radius: var(--radius-md); font-size: 14px; color: var(--text-main); outline: none; transition: 0.2s; font-family: inherit; }
-.input-wrapper input:focus { border-color: var(--brand); background: var(--bg-card); box-shadow: 0 0 0 3px #ECFDF5; }
-
-/* ===== Type Tabs ===== */
-.type-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-.type-tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--border-color); background: var(--bg-card); color: var(--text-muted); cursor: pointer; transition: 0.2s; font-family: inherit; font-size: 12px; font-weight: 600; }
-.type-tab i { width: 20px; height: 20px; }
-.type-tab.active { border-color: var(--brand); color: var(--brand); background: #ECFDF5; }
-[data-theme="dark"] .type-tab.active { background: rgba(16, 185, 129, 0.1); }
-
-/* ===== Map & Search ===== */
-.search-bar { position: relative; display: flex; align-items: center; margin-bottom: 12px; z-index: 1000; }
-.search-bar > i { position: absolute; right: 14px; width: 18px; height: 18px; color: var(--text-muted); }
-.search-bar input { width: 100%; padding: 14px 40px 14px 44px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); font-size: 14px; outline: none; }
-.search-bar input:focus { border-color: var(--brand); }
-.search-go-btn { position: absolute; left: 6px; width: 36px; height: 36px; border-radius: var(--radius-sm); border: none; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.search-suggestions { position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-top: 4px; max-height: 200px; overflow-y: auto; box-shadow: var(--shadow-md); z-index: 1001; }
-.suggestion-item { padding: 12px 16px; font-size: 13px; border-bottom: 1px solid var(--border-color); cursor: pointer; }
-.suggestion-item:last-child { border-bottom: none; }
-.suggestion-item:hover { background: var(--input-bg); }
-
-.map-wrapper { position: relative; border-radius: var(--radius-md); overflow: hidden; margin-bottom: 16px; border: 1px solid var(--border-color); height: 200px; }
-#mapPicker { width: 100%; height: 100%; z-index: 1; }
-.gps-btn { position: absolute; bottom: 12px; right: 12px; width: 40px; height: 40px; border-radius: 50%; background: var(--bg-card); color: var(--text-main); border: none; box-shadow: var(--shadow-md); display: flex; align-items: center; justify-content: center; z-index: 500; cursor: pointer; }
-.gps-btn:hover { color: var(--brand); }
-.map-hint { position: absolute; top: 12px; left: 12px; background: var(--bg-card); color: var(--text-main); padding: 6px 12px; border-radius: 20px; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 6px; box-shadow: var(--shadow-sm); z-index: 500; pointer-events: none; }
-.map-hint i { width: 14px; height: 14px; color: var(--brand); }
-
-/* ===== Switch ===== */
-.switch-row { display: flex; justify-content: space-between; align-items: center; padding: 14px; background: var(--input-bg); border-radius: var(--radius-md); cursor: pointer; margin-bottom: 16px; }
-.switch-info { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
-.switch-info i { width: 18px; height: 18px; color: var(--brand); }
-.toggle-switch { position: relative; width: 44px; height: 24px; }
-.toggle-switch input { opacity: 0; width: 0; height: 0; }
-.slider { position: absolute; inset: 0; background: var(--border-color); border-radius: 24px; transition: 0.3s; }
-.slider:before { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #fff; left: 3px; bottom: 3px; transition: 0.3s; }
-input:checked + .slider { background: var(--brand); }
-input:checked + .slider:before { transform: translateX(20px); }
-[dir="rtl"] input:checked + .slider:before { transform: translateX(-20px); }
-
-/* ===== Confirm Modal ===== */
-.confirm-icon { width: 56px; height: 56px; border-radius: 50%; background: #FEF2F2; color: var(--danger); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
-.confirm-icon i { width: 24px; height: 24px; }
-.modal-sm h3 { font-size: 16px; margin-bottom: 8px; }
-.modal-sm p { font-size: 13px; color: var(--text-muted); margin-bottom: 20px; }
-
-/* ===== Toast ===== */
-.toast-container { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2000; display: flex; flex-direction: column; gap: 8px; width: 90%; max-width: 400px; pointer-events: none; }
-.toast { background: var(--text-main); color: var(--bg-card); padding: 12px 16px; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; box-shadow: var(--shadow-md); animation: toastIn 0.3s ease; }
-.toast.success { background: var(--brand); color: #fff; }
-.toast.error { background: var(--danger); color: #fff; }
-@keyframes toastIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 /* =========================================
-   GLOVO STYLE LAYOUT
+   1. MAP & PIN (الخريطة والدبوس)
 ========================================= */
-
-/* الخريطة الكاملة */
 #mapContainer {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100vh;
-    z-index: 1;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  background: #E5E3DF; /* لون خلفية الخريطة الافتراضي */
 }
 
-/* الدبوس الثابت في المنتصف */
 .center-pin {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -100%); /* يرفع الدبوس قليلاً ليكون رأسه في المنتصف */
-    z-index: 10;
-    pointer-events: none; /* لكي لا يمنع السحب */
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -100%);
+  z-index: 10;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: transform 0.1s ease-out;
 }
 
 .pin-icon {
-    width: 40px;
-    height: 40px;
-    background: var(--brand, #059669);
-    color: white;
-    border-radius: 50%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+  width: 44px;
+  height: 44px;
+  background: var(--primary);
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.4);
+  border: 3px solid white;
+}
+
+.pin-icon svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2.5;
 }
 
 .pin-shadow {
-    width: 10px;
-    height: 5px;
-    background: rgba(0,0,0,0.2);
-    border-radius: 50%;
-    margin-top: 2px;
+  width: 14px;
+  height: 6px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 50%;
+  margin-top: 4px;
 }
 
-/* زر الإغلاق العائم */
-.floating-back-btn {
-    position: fixed;
-    top: calc(20px + env(safe-area-inset-top));
-    right: 20px;
-    z-index: 1000;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: white;
-    border: none;
-    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    cursor: pointer;
+/* =========================================
+   2. FLOATING CLOSE BUTTON (زر الإغلاق)
+========================================= */
+.floating-close-btn {
+  position: fixed;
+  top: calc(20px + env(safe-area-inset-top));
+  right: 20px;
+  z-index: 1000;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text-main);
+  transition: transform 0.2s;
 }
 
-/* اللوحة السفلية */
+.floating-close-btn:active {
+  transform: scale(0.95);
+}
+
+.floating-close-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+/* =========================================
+   3. BOTTOM SHEET (اللوحة السفلية)
+========================================= */
 .bottom-sheet {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    height: 60vh; /* ارتفاع مبدئي */
-    background: white;
-    z-index: 1000;
-    border-radius: 24px 24px 0 0;
-    box-shadow: 0 -4px 20px rgba(0,0,0,0.1);
-    display: flex;
-    flex-direction: column;
-    transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 60vh;
+  background: var(--bg-card);
+  z-index: 1000;
+  border-radius: 24px 24px 0 0;
+  box-shadow: var(--shadow-up);
+  display: flex;
+  flex-direction: column;
+  animation: slideUp 0.3s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 
 .sheet-handle {
-    width: 40px;
-    height: 5px;
-    background: #E5E7EB;
-    border-radius: 10px;
-    margin: 12px auto;
+  width: 40px;
+  height: 5px;
+  background: #D1D5DB;
+  border-radius: 10px;
+  margin: 12px auto;
+  flex-shrink: 0;
 }
 
 .sheet-content {
-    padding: 0 20px 20px;
-    overflow-y: auto;
-    flex: 1;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+  flex: 1;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
 }
 
 .sheet-title {
-    font-size: 22px;
-    font-weight: 800;
-    margin-bottom: 20px;
-    color: #111827;
+  font-size: 22px;
+  font-weight: 800;
+  margin-bottom: 20px;
+  color: var(--text-main);
 }
 
-/* خيار الموقع الحالي */
+/* =========================================
+   4. LOCATION OPTIONS (خيارات الموقع)
+========================================= */
 .location-option {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    padding: 12px;
-    border-radius: 12px;
-    cursor: pointer;
-    transition: background 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
 }
 
-.location-option:hover {
-    background: #F9FAFB;
+.location-option:active {
+  background: var(--bg-body);
 }
 
 .current-loc .loc-icon {
-    width: 40px;
-    height: 40px;
-    background: #ECFDF5;
-    color: var(--brand, #059669);
-    border-radius: 50%;
-    display: flex;
-    justify-content: center;
-    align-items: center;
+  width: 44px;
+  height: 44px;
+  background: var(--primary-light);
+  color: var(--primary);
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.loc-icon svg {
+  width: 20px;
+  height: 20px;
 }
 
 .loc-details {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  text-align: right;
 }
 
 .loc-details strong {
-    font-size: 15px;
-    color: #111827;
+  font-size: 15px;
+  color: var(--text-main);
+  font-weight: 700;
 }
 
 .loc-details span {
-    font-size: 13px;
-    color: #6B7280;
-    margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 250px;
 }
 
-.missing-details-badge {
-    background: #FEF3C7;
-    color: #D97706;
-    font-size: 11px;
-    padding: 2px 6px;
-    border-radius: 4px;
-    margin-top: 5px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    width: fit-content;
+.loc-arrow {
+  color: #9CA3AF;
+  width: 20px;
+  height: 20px;
 }
 
 .divider-line {
-    height: 1px;
-    background: #F3F4F6;
-    margin: 15px 0;
+  height: 1px;
+  background: var(--border);
+  margin: 15px 0;
 }
 
-/* قائمة العناوين المحفوظة داخل اللوحة */
+/* =========================================
+   5. SAVED ADDRESSES LIST (قائمة العناوين)
+========================================= */
 .addresses-list-sheet {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .address-item-sheet {
-    display: flex;
-    align-items: center;
-    gap: 15px;
-    padding: 12px;
-    border: 1px solid #F3F4F6;
-    border-radius: 12px;
-    cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  background: var(--bg-card);
+  transition: background 0.2s, border-color 0.2s;
 }
 
 .address-item-sheet:active {
-    background: #F9FAFB;
+  background: var(--bg-body);
+  border-color: var(--primary);
 }
 
 .address-item-sheet .item-icon {
-    color: #6B7280;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.address-item-sheet .item-icon svg {
+  width: 22px;
+  height: 22px;
 }
 
 .address-item-sheet .item-text {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  text-align: right;
+  overflow: hidden;
 }
 
 .address-item-sheet .item-text strong {
-    font-size: 14px;
-    color: #111827;
+  font-size: 15px;
+  color: var(--text-main);
+  font-weight: 700;
 }
 
 .address-item-sheet .item-text span {
-    font-size: 12px;
-    color: #6B7280;
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .address-item-sheet .edit-btn {
-    background: none;
-    border: none;
-    color: #9CA3AF;
-    cursor: pointer;
-    padding: 5px;
+  background: var(--bg-body);
+  border: none;
+  color: var(--text-main);
+  cursor: pointer;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-shrink: 0;
 }
 
-/* زر إضافة عنوان جديد */
+.address-item-sheet .edit-btn:active {
+  background: var(--border);
+}
+
+.address-item-sheet .edit-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* =========================================
+   6. ADD BUTTON (زر الإضافة)
+========================================= */
 .btn-add-address {
-    width: 100%;
-    padding: 16px;
-    background: #F3F4F6;
-    border: none;
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: 15px;
-    color: #111827;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 8px;
-    margin-top: 20px;
-    cursor: pointer;
+  width: 100%;
+  padding: 16px;
+  background: var(--bg-body);
+  border: none;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text-main);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.btn-add-address:active {
+  background: var(--border);
+}
+
+.btn-add-address svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* =========================================
+   7. MODALS (نوافذ الإضافة والتعديل)
+========================================= */
+.modal-overlay {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 2000;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end; /* Bottom aligned on mobile */
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+.modal-overlay:not(.hidden) {
+  opacity: 1;
+  visibility: visible;
+}
+
+.modal-card {
+  background: var(--bg-card);
+  width: 100%;
+  max-height: 90vh;
+  border-radius: 24px 24px 0 0;
+  display: flex;
+  flex-direction: column;
+  transform: translateY(100%);
+  transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.modal-overlay:not(.hidden) .modal-card {
+  transform: translateY(0);
+}
+
+.modal-card.modal-sm {
+  border-radius: 24px;
+  margin: 20px;
+  max-width: 400px;
+  padding: 24px;
+  text-align: center;
+  transform: scale(0.9);
+}
+
+.modal-overlay:not(.hidden) .modal-card.modal-sm {
+  transform: scale(1);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-header h2 {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.header-btn {
+  background: var(--bg-body);
+  border: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text-main);
+}
+
+.modal-body {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.modal-footer {
+  padding: 20px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 12px;
+}
+
+/* Buttons */
+.btn {
+  padding: 14px 20px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: white;
+}
+
+.btn-primary:active {
+  background: var(--primary-hover);
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--text-main);
+  border: 1px solid var(--border);
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: white;
+}
+
+/* =========================================
+   8. MODAL FORM ELEMENTS
+========================================= */
+.search-bar {
+  position: relative;
+  margin-bottom: 16px;
+}
+
+.search-bar .lucide-search {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 16px;
+  color: var(--text-muted);
+  width: 18px;
+  height: 18px;
+}
+
+.search-bar input {
+  width: 100%;
+  padding: 14px 44px 14px 44px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  background: var(--bg-body);
+  color: var(--text-main);
+  outline: none;
+}
+
+.search-go-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 8px;
+  background: var(--primary);
+  color: white;
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* Map inside Modal */
+.map-wrapper {
+  position: relative;
+  height: 200px;
+  border-radius: 12px;
+  overflow: hidden;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+}
+
+#mapPicker {
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.gps-btn {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 10;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: white;
+  border: none;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.map-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(255,255,255,0.9);
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 11px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 10;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.map-hint svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Type Tabs */
+.type-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.type-tab {
+  flex: 1;
+  padding: 12px;
+  background: var(--bg-body);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--text-muted);
+  transition: all 0.2s;
+}
+
+.type-tab.active {
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.type-tab svg {
+  width: 20px;
+  height: 20px;
+}
+
+.type-tab span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Form Groups */
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-group label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+  color: var(--text-main);
+}
+
+.input-wrapper {
+  position: relative;
+}
+
+.input-icon {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 16px;
+  color: var(--text-muted);
+  width: 18px;
+  height: 18px;
+}
+
+.input-wrapper input {
+  width: 100%;
+  padding: 14px 44px 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  outline: none;
+  background: var(--bg-card);
+  color: var(--text-main);
+}
+
+.input-wrapper input:focus {
+  border-color: var(--primary);
+}
+
+/* Switch Row */
+.switch-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px;
+  background: var(--bg-body);
+  border-radius: 12px;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+
+.switch-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.switch-info svg {
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+
+/* Toggle Switch */
+.toggle-switch {
+  position: relative;
+  width: 50px;
+  height: 28px;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: #D1D5DB;
+  transition: .4s;
+  border-radius: 34px;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 20px;
+  width: 20px;
+  left: 4px;
+  bottom: 4px;
+  background-color: white;
+  transition: .4s;
+  border-radius: 50%;
+}
+
+input:checked + .slider {
+  background-color: var(--primary);
+}
+
+input:checked + .slider:before {
+  transform: translateX(22px);
+}
+
+/* =========================================
+   9. CONFIRM MODAL & TOAST
+========================================= */
+.confirm-icon {
+  width: 64px;
+  height: 64px;
+  background: #FEE2E2;
+  color: var(--danger);
+  border-radius: 50%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0 auto 16px;
+}
+
+.confirm-icon svg {
+  width: 32px;
+  height: 32px;
+}
+
+.modal-card.modal-sm h3 {
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+
+.modal-card.modal-sm p {
+  color: var(--text-muted);
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+
+/* Toast */
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.toast {
+  background: var(--text-main);
+  color: white;
+  padding: 12px 20px;
+  border-radius: 30px;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--shadow-md);
+  animation: toastIn 0.3s ease forwards;
+}
+
+.toast svg {
+  width: 18px;
+  height: 18px;
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Desktop Responsive */
+@media (min-width: 768px) {
+  .modal-overlay {
+    align-items: center; /* Center modals on desktop */
+  }
+  
+  .modal-card {
+    max-width: 500px;
+    border-radius: 24px;
+    transform: scale(0.9);
+    max-height: 85vh;
+  }
+  
+  .modal-overlay:not(.hidden) .modal-card {
+    transform: scale(1);
+  }
+  
+  .bottom-sheet {
+    width: 400px;
+    left: 50%;
+    transform: translateX(-50%);
+    border-radius: 24px 24px 0 0;
+  }
 }
