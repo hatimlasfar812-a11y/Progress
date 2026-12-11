@@ -1,0 +1,31 @@
+/* =====================================================
+   PROFILE — Track Order availability states
+   data-state: loading | none | active
+===================================================== */
+
+.menu-item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+.menu-item-hint {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-secondary);
+}
+.menu-item-hint[hidden] { display: none; }
+
+#trackOrderBtn:disabled,
+#trackOrderBtn[data-state="loading"],
+#trackOrderBtn[data-state="none"] {
+    cursor: not-allowed;
+    pointer-events: none;
+    background: var(--bg);
+}
+
+#trackOrderBtn:disabled .menu-item-left > .m-icon,
+#trackOrderBtn:disabled .menu-item-text > span,
+#trackOrderBtn:disabled .chevron-icon {
+    opacity: 0.45;
+}
+
+#trackOrderBtn:disabled:active { background: var(--bg); }
+
+#trackOrderBtn[data-state="active"] { cursor: pointer; }
