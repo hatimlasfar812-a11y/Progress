@@ -33,6 +33,9 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --header-h: calc(64px + var(--safe-top));
+    --radius-md: 12px;
+  --radius-full: 9999px;
+  --surface-muted: #F3F4F6;
 }
 
 [data-theme="dark"] {
@@ -46,6 +49,7 @@
   --text-dim: #6B7280;
   --border: #374151;
   --border-light: #1F2937;
+  --surface-muted: #374151;--surface-muted: #374151;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
