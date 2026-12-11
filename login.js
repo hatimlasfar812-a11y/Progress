@@ -145,7 +145,7 @@ function getAccountType(userData) {
   if (role === "admin") return "admin";
   if (role === "driver" || userData.driverDocId) return "driver";
   if (role === "partner" || userData.partnerId || userData.restaurantId) return "partner";
-  return role === "customer" ? "customer" : "unknown";
+  return !role || role === "customer" ? "customer" : "unknown";
 }
 
 async function safeSignOut() {
