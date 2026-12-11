@@ -40,7 +40,7 @@
       svg: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'
     },
     driver: {
-      color: "#3B82F6",
+      color: "#111827",
       svg: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>'
     }
   };
@@ -60,7 +60,8 @@
     timer: null,
     sig: "",
     getPadding: null,
-    styleInjected: false
+    styleInjected: false,
+  route: null
   };
 
   /* ---------- أدوات مساعدة ---------- */
@@ -92,7 +93,7 @@
             "box-shadow:0 2px 8px rgba(0,0,0,.28);box-sizing:border-box;user-select:none}" +
       ".blink-pin svg{display:block;flex:none;pointer-events:none}" +
       ".blink-pin.driver{animation:blinkPulse 2s infinite}" +
-      "@keyframes blinkPulse{0%{box-shadow:0 0 0 0 rgba(59,130,246,.55)}70%{box-shadow:0 0 0 14px rgba(59,130,246,0)}100%{box-shadow:0 0 0 0 rgba(59,130,246,0)}}";
+      "@keyframes blinkPulse{0%{box-shadow:0 0 0 0 rgba(17,24,39,.55)}70%{box-shadow:0 0 0 14px rgba(17,24,39,0)}100%{box-shadow:0 0 0 0 rgba(17,24,39,0)}}";
     var el = document.createElement("style");
     el.textContent = css;
     document.head.appendChild(el);
@@ -198,12 +199,51 @@
     }
     state.anim = requestAnimationFrame(step);
   }
+  /* ---------- مسار التوصيل ---------- */
+  function applyRoute() {
+    var map = state.map;
+    if (!map || !state.loaded) return;
+    try {
+      var src = map.getSource("blink-route");
+      var coords = state.route;
 
+      if (!coords || coords.length < 2) {
+        if (map.getLayer("blink-route-line")) map.removeLayer("blink-route-line");
+        if (map.getLayer("blink-route-casing")) map.removeLayer("blink-route-casing");
+        if (src) map.removeSource("blink-route");
+        return;
+      }
+
+      var data = { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } };
+      if (src) { src.setData(data); return; }
+
+      map.addSource("blink-route", { type: "geojson", data: data });
+      map.addLayer({
+        id: "blink-route-casing", type: "line", source: "blink-route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.9 }
+      });
+      map.addLayer({
+        id: "blink-route-line", type: "line", source: "blink-route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#059669", "line-width": 4 }
+      });
+    } catch (e) {
+      console.warn("BlinkTrackingMap: route", e);
+    }
+  }
+
+  function setRoute(coords) {
+    state.route = Array.isArray(coords) ? coords : null;
+    applyRoute();
+  }
   function apply() {
     if (!state.map || !state.loaded) return;
     placeMarker("restaurant", state.want.restaurant);
+    
     placeMarker("customer", state.want.customer);
     moveDriver(state.want.driver);
+    applyRoute();
 
     // نعيد ضبط العرض فقط عند ظهور/اختفاء نقطة (وليس مع كل حركة للسائق)
     var sig = KINDS.map(function (k) { return state.want[k] ? 1 : 0; }).join("");
@@ -333,6 +373,7 @@
     state.map = null;
     state.loaded = false;
     state.want = { restaurant: null, customer: null, driver: null };
+    state.route = null;
   }
 
   function isReady() { return !!(state.map && state.loaded); }
@@ -341,6 +382,7 @@
     create: create,
     update: update,
     updateDriver: updateDriver,
+    setRoute: setRoute,
     fit: function (animate) { fit(animate); },
     destroy: destroy,
     isReady: isReady
