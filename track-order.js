@@ -305,7 +305,7 @@ async function refreshRoute() {
   const timer = setTimeout(() => ctrl.abort(), ROUTE_TIMEOUT_MS);
   
   try {
-    const url = ROUTE_API + from.lng + "," + from.lat + ";" + to.lng + "," + to.lat + "?overview=false";
+    const url = ROUTE_API + from.lng + "," + from.lat + ";" + to.lng + "," + to.lat + "?overview=full&geometries=geojson";
     const res = await fetch(url, { signal: ctrl.signal });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
@@ -313,7 +313,8 @@ async function refreshRoute() {
     if (data?.code !== "Ok" || !r || !Number.isFinite(r.duration) || !Number.isFinite(r.distance)) {
       throw new Error("no route");
     }
-    routeInfo = { from, to, km: r.distance / 1000, minutes: r.duration / 60, at: Date.now() };
+    routeInfo = { from, to, km: r.distance / 1000, minutes: r.duration / 60, at: Date.now(), coords: r.geometry?.coordinates || null };
+    drawRoute();
     routeFailedAt = 0;
   } catch (err) {
     console.warn("Route:", err);
@@ -387,10 +388,16 @@ function renderHeader() {
   badge.classList.toggle("is-delivered", status === "delivered");
   badge.classList.toggle("is-cancelled", status === "cancelled" || status === "rejected");
 }
-
+function drawRoute() {
+  if (!window.BlinkTrackingMap) return;
+  const to = getCustomerCoords();
+  const show = TO_CUSTOMER_STATUSES.includes(getStatus()) && routeInfo?.coords && to && routeIsUsable(routeOrigin(), to);
+  window.BlinkTrackingMap.setRoute(show ? routeInfo.coords : null);
+}
 function renderETA() {
   if (!orderData) return;
-  if (TO_CUSTOMER_STATUSES.includes(getStatus())) refreshRoute(); // ← الجديد
+  if (TO_CUSTOMER_STATUSES.includes(getStatus())) refreshRoute();
+  drawRoute();// ← الجديد
   const { minutes, progress, note } = calculateETA();
 
   $("etaMinutes").textContent = minutes === null ? "—" : minutes;
@@ -521,7 +528,7 @@ function triggerConfetti() {
     sessionStorage.setItem(key, "1");
   } catch (_) { /* ignore */ }
 
-  const colors = ["#0878D1", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6"];
+  const colors = [, "#10B981", "#F59E0B", "#EF4444", "#8B5CF6"];
   const cont = $("confettiContainer");
 
   for (let i = 0; i < 60; i++) {
