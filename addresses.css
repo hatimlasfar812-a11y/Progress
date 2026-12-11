@@ -1,816 +1,91 @@
-/* =========================================
-   BLINK — ADDRESSES & MAP (GLOVO STYLE)
-========================================= */
-
-:root {
-  --primary: #059669;
-  --primary-hover: #047857;
-  --primary-light: #ECFDF5;
-  --text-main: #111827;
-  --text-muted: #6B7280;
-  --bg-body: #F3F4F6;
-  --bg-card: #FFFFFF;
-  --border: #E5E7EB;
-  --danger: #EF4444;
-  --shadow-sm: 0 1px 3px rgba(0,0,0,0.1);
-  --shadow-md: 0 4px 12px rgba(0,0,0,0.15);
-  --shadow-up: 0 -4px 20px rgba(0,0,0,0.08);
-  --font-family: 'Cairo', sans-serif;
-}
-
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  font-family: var(--font-family);
-  -webkit-tap-highlight-color: transparent;
-}
-
-body {
-  background-color: var(--bg-body);
-  overflow: hidden;
-  height: 100vh;
-  height: 100dvh;
-  width: 100vw;
-  color: var(--text-main);
-}
-
-/* =========================================
-   1. MAP & PIN (الخريطة والدبوس)
-========================================= */
-#mapContainer {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-  background: #E5E3DF; /* لون خلفية الخريطة الافتراضي */
-}
-
-.center-pin {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -100%);
-  z-index: 10;
-  pointer-events: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  transition: transform 0.1s ease-out;
-}
-
-.pin-icon {
-  width: 44px;
-  height: 44px;
-  background: var(--primary);
-  color: white;
-  border-radius: 50%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.4);
-  border: 3px solid white;
-}
-
-.pin-icon svg {
-  width: 22px;
-  height: 22px;
-  stroke-width: 2.5;
-}
-
-.pin-shadow {
-  width: 14px;
-  height: 6px;
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 50%;
-  margin-top: 4px;
-}
-
-/* =========================================
-   2. FLOATING CLOSE BUTTON (زر الإغلاق)
-========================================= */
-.floating-close-btn {
-  position: fixed;
-  top: calc(20px + env(safe-area-inset-top));
-  right: 20px;
-  z-index: 1000;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  color: var(--text-main);
-  transition: transform 0.2s;
-}
-
-.floating-close-btn:active {
-  transform: scale(0.95);
-}
-
-.floating-close-btn svg {
-  width: 24px;
-  height: 24px;
-}
-
-/* =========================================
-   3. BOTTOM SHEET (اللوحة السفلية)
-========================================= */
-.bottom-sheet {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 60vh;
-  background: var(--bg-card);
-  z-index: 1000;
-  border-radius: 24px 24px 0 0;
-  box-shadow: var(--shadow-up);
-  display: flex;
-  flex-direction: column;
-  animation: slideUp 0.3s cubic-bezier(0.25, 1, 0.5, 1) forwards;
-}
-
-@keyframes slideUp {
-  from { transform: translateY(100%); }
-  to { transform: translateY(0); }
-}
-
-.sheet-handle {
-  width: 40px;
-  height: 5px;
-  background: #D1D5DB;
-  border-radius: 10px;
-  margin: 12px auto;
-  flex-shrink: 0;
-}
-
-.sheet-content {
-  padding: 0 20px 20px;
-  overflow-y: auto;
-  flex: 1;
-  -webkit-overflow-scrolling: touch;
-  padding-bottom: calc(20px + env(safe-area-inset-bottom));
-}
-
-.sheet-title {
-  font-size: 22px;
-  font-weight: 800;
-  margin-bottom: 20px;
-  color: var(--text-main);
-}
-
-/* =========================================
-   4. LOCATION OPTIONS (خيارات الموقع)
-========================================= */
-.location-option {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  padding: 12px;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.location-option:active {
-  background: var(--bg-body);
-}
-
-.current-loc .loc-icon {
-  width: 44px;
-  height: 44px;
-  background: var(--primary-light);
-  color: var(--primary);
-  border-radius: 50%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.loc-icon svg {
-  width: 20px;
-  height: 20px;
-}
-
-.loc-details {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  text-align: right;
-}
-
-.loc-details strong {
-  font-size: 15px;
-  color: var(--text-main);
-  font-weight: 700;
-}
-
-.loc-details span {
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 250px;
-}
-
-.loc-arrow {
-  color: #9CA3AF;
-  width: 20px;
-  height: 20px;
-}
-
-.divider-line {
-  height: 1px;
-  background: var(--border);
-  margin: 15px 0;
-}
-
-/* =========================================
-   5. SAVED ADDRESSES LIST (قائمة العناوين)
-========================================= */
-.addresses-list-sheet {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.address-item-sheet {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  cursor: pointer;
-  background: var(--bg-card);
-  transition: background 0.2s, border-color 0.2s;
-}
-
-.address-item-sheet:active {
-  background: var(--bg-body);
-  border-color: var(--primary);
-}
-
-.address-item-sheet .item-icon {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.address-item-sheet .item-icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-.address-item-sheet .item-text {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  text-align: right;
-  overflow: hidden;
-}
-
-.address-item-sheet .item-text strong {
-  font-size: 15px;
-  color: var(--text-main);
-  font-weight: 700;
-}
-
-.address-item-sheet .item-text span {
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.address-item-sheet .edit-btn {
-  background: var(--bg-body);
-  border: none;
-  color: var(--text-main);
-  cursor: pointer;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.address-item-sheet .edit-btn:active {
-  background: var(--border);
-}
-
-.address-item-sheet .edit-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-/* =========================================
-   6. ADD BUTTON (زر الإضافة)
-========================================= */
-.btn-add-address {
-  width: 100%;
-  padding: 16px;
-  background: var(--bg-body);
-  border: none;
-  border-radius: 12px;
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--text-main);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  margin-top: 20px;
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.btn-add-address:active {
-  background: var(--border);
-}
-
-.btn-add-address svg {
-  width: 18px;
-  height: 18px;
-}
-
-/* =========================================
-   7. MODALS (نوافذ الإضافة والتعديل)
-========================================= */
-.modal-overlay {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 2000;
-  display: flex;
-  justify-content: center;
-  align-items: flex-end; /* Bottom aligned on mobile */
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.3s ease, visibility 0.3s ease;
-}
-
-.modal-overlay:not(.hidden) {
-  opacity: 1;
-  visibility: visible;
-}
-
-.modal-card {
-  background: var(--bg-card);
-  width: 100%;
-  max-height: 90vh;
-  border-radius: 24px 24px 0 0;
-  display: flex;
-  flex-direction: column;
-  transform: translateY(100%);
-  transition: transform 0.3s cubic-bezier(0.25, 1, 0.5, 1);
-}
-
-.modal-overlay:not(.hidden) .modal-card {
-  transform: translateY(0);
-}
-
-.modal-card.modal-sm {
-  border-radius: 24px;
-  margin: 20px;
-  max-width: 400px;
-  padding: 24px;
-  text-align: center;
-  transform: scale(0.9);
-}
-
-.modal-overlay:not(.hidden) .modal-card.modal-sm {
-  transform: scale(1);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px;
-  border-bottom: 1px solid var(--border);
-}
-
-.modal-header h2 {
-  font-size: 18px;
-  font-weight: 800;
-}
-
-.header-btn {
-  background: var(--bg-body);
-  border: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  color: var(--text-main);
-}
-
-.modal-body {
-  padding: 20px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.modal-footer {
-  padding: 20px;
-  padding-bottom: calc(20px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border);
-  display: flex;
-  gap: 12px;
-}
-
-/* Buttons */
-.btn {
-  padding: 14px 20px;
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 700;
-  border: none;
-  cursor: pointer;
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-}
-
-.btn-primary {
-  background: var(--primary);
-  color: white;
-}
-
-.btn-primary:active {
-  background: var(--primary-hover);
-}
-
-.btn-outline {
-  background: transparent;
-  color: var(--text-main);
-  border: 1px solid var(--border);
-}
-
-.btn-danger {
-  background: var(--danger);
-  color: white;
-}
-
-/* =========================================
-   8. MODAL FORM ELEMENTS
-========================================= */
-.search-bar {
-  position: relative;
-  margin-bottom: 16px;
-}
-
-.search-bar .lucide-search {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  right: 16px;
-  color: var(--text-muted);
-  width: 18px;
-  height: 18px;
-}
-
-.search-bar input {
-  width: 100%;
-  padding: 14px 44px 14px 44px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 14px;
-  background: var(--bg-body);
-  color: var(--text-main);
-  outline: none;
-}
-
-.search-go-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  left: 8px;
-  background: var(--primary);
-  color: white;
-  border: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-}
-
-/* Map inside Modal */
-.map-wrapper {
-  position: relative;
-  height: 200px;
-  border-radius: 12px;
-  overflow: hidden;
-  margin-bottom: 20px;
-  border: 1px solid var(--border);
-}
-
-#mapPicker {
-  width: 100%;
-  height: 100%;
-  z-index: 1;
-}
-
-.gps-btn {
-  position: absolute;
-  bottom: 12px;
-  right: 12px;
-  z-index: 10;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: white;
-  border: none;
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  color: var(--primary);
-  cursor: pointer;
-}
-
-.map-hint {
-  position: absolute;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(255,255,255,0.9);
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 11px;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  z-index: 10;
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.map-hint svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* Type Tabs */
-.type-tabs {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 20px;
-}
-
-.type-tab {
-  flex: 1;
-  padding: 12px;
-  background: var(--bg-body);
-  border: 1px solid transparent;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  color: var(--text-muted);
-  transition: all 0.2s;
-}
-
-.type-tab.active {
-  background: var(--primary-light);
-  color: var(--primary);
-  border-color: var(--primary);
-}
-
-.type-tab svg {
-  width: 20px;
-  height: 20px;
-}
-
-.type-tab span {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-/* Form Groups */
-.form-group {
-  margin-bottom: 16px;
-}
-
-.form-group label {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 8px;
-  color: var(--text-main);
-}
-
-.input-wrapper {
-  position: relative;
-}
-
-.input-icon {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  right: 16px;
-  color: var(--text-muted);
-  width: 18px;
-  height: 18px;
-}
-
-.input-wrapper input {
-  width: 100%;
-  padding: 14px 44px 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 14px;
-  outline: none;
-  background: var(--bg-card);
-  color: var(--text-main);
-}
-
-.input-wrapper input:focus {
-  border-color: var(--primary);
-}
-
-/* Switch Row */
-.switch-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px;
-  background: var(--bg-body);
-  border-radius: 12px;
-  margin-bottom: 16px;
-  cursor: pointer;
-}
-
-.switch-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.switch-info svg {
-  width: 18px;
-  height: 18px;
-  color: var(--primary);
-}
-
-/* Toggle Switch */
-.toggle-switch {
-  position: relative;
-  width: 50px;
-  height: 28px;
-}
-
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background-color: #D1D5DB;
-  transition: .4s;
-  border-radius: 34px;
-}
-
-.slider:before {
-  position: absolute;
-  content: "";
-  height: 20px;
-  width: 20px;
-  left: 4px;
-  bottom: 4px;
-  background-color: white;
-  transition: .4s;
-  border-radius: 50%;
-}
-
-input:checked + .slider {
-  background-color: var(--primary);
-}
-
-input:checked + .slider:before {
-  transform: translateX(22px);
-}
-
-/* =========================================
-   9. CONFIRM MODAL & TOAST
-========================================= */
-.confirm-icon {
-  width: 64px;
-  height: 64px;
-  background: #FEE2E2;
-  color: var(--danger);
-  border-radius: 50%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  margin: 0 auto 16px;
-}
-
-.confirm-icon svg {
-  width: 32px;
-  height: 32px;
-}
-
-.modal-card.modal-sm h3 {
-  font-size: 20px;
-  margin-bottom: 8px;
-}
-
-.modal-card.modal-sm p {
-  color: var(--text-muted);
-  font-size: 14px;
-  margin-bottom: 24px;
-}
-
-/* Toast */
-.toast-container {
-  position: fixed;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  pointer-events: none;
-}
-
-.toast {
-  background: var(--text-main);
-  color: white;
-  padding: 12px 20px;
-  border-radius: 30px;
-  font-size: 14px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  box-shadow: var(--shadow-md);
-  animation: toastIn 0.3s ease forwards;
-}
-
-.toast svg {
-  width: 18px;
-  height: 18px;
-}
-
-@keyframes toastIn {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Desktop Responsive */
-@media (min-width: 768px) {
-  .modal-overlay {
-    align-items: center; /* Center modals on desktop */
-  }
-  
-  .modal-card {
-    max-width: 500px;
-    border-radius: 24px;
-    transform: scale(0.9);
-    max-height: 85vh;
-  }
-  
-  .modal-overlay:not(.hidden) .modal-card {
-    transform: scale(1);
-  }
-  
-  .bottom-sheet {
-    width: 400px;
-    left: 50%;
-    transform: translateX(-50%);
-    border-radius: 24px 24px 0 0;
-  }
-}
+/* BLINK — ADDRESSES & MAP */
+:root{--primary:#059669;--primary-hover:#047857;--primary-light:#ECFDF5;--text-main:#111827;--text-muted:#6B7280;--bg-body:#F3F4F6;--bg-card:#FFF;--border:#E5E7EB;--danger:#EF4444;--shadow:0 2px 10px rgba(0,0,0,.12)}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Cairo',sans-serif;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;width:100%;overflow:hidden;background:var(--bg-card);color:var(--text-main)}
+button{color:inherit;cursor:pointer}
+
+/* الخريطة: تأخذ المساحة المتبقية فوق اللوحة */
+.map-area{position:relative;flex:1 1 0;min-height:42%;isolation:isolate;background:#E5E3DF}
+#mapContainer{position:absolute;inset:0;z-index:0}
+.center-pin{position:absolute;top:50%;left:50%;transform:translate(-50%,-100%);z-index:500;pointer-events:none;display:flex;flex-direction:column;align-items:center}
+.pin-icon{width:44px;height:44px;border-radius:50%;background:var(--primary);color:#fff;border:3px solid #fff;display:grid;place-items:center;box-shadow:var(--shadow)}
+.pin-icon svg{width:22px;height:22px}
+.pin-shadow{width:14px;height:6px;margin-top:4px;border-radius:50%;background:rgba(0,0,0,.2)}
+.map-btn{position:absolute;z-index:600;width:44px;height:44px;border-radius:50%;border:1px solid var(--border);background:#fff;box-shadow:var(--shadow);display:grid;place-items:center}
+.floating-close-btn{top:calc(12px + env(safe-area-inset-top,0px));inset-inline-start:16px}
+.locate-btn{bottom:16px;inset-inline-end:16px;color:var(--primary)}
+.map-btn svg{width:22px;height:22px}
+
+/* اللوحة السفلية */
+.bottom-sheet{flex:0 1 auto;max-height:55%;display:flex;flex-direction:column;position:relative;margin-top:-16px;z-index:10;background:#fff;border-radius:20px 20px 0 0;box-shadow:0 -4px 16px rgba(0,0,0,.08);width:100%;max-width:520px;align-self:center;transition:max-height .25s}
+.bottom-sheet.collapsed{max-height:28%}
+.sheet-handle{flex-shrink:0;width:100%;height:28px;border:0;background:none;touch-action:none;display:grid;place-items:center}
+.sheet-handle::before{content:"";width:40px;height:5px;border-radius:9px;background:#D1D5DB}
+.sheet-content{overflow-y:auto;min-height:0;padding:0 16px calc(16px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.sheet-title{font-size:19px;font-weight:800;margin-bottom:8px}
+.location-option,.address-item-sheet{display:flex;align-items:center;gap:12px;cursor:pointer;border-radius:12px}
+.location-option{padding:8px 4px}
+.loc-icon{width:42px;height:42px;flex-shrink:0;border-radius:50%;background:var(--primary-light);color:var(--primary);display:grid;place-items:center}
+.loc-icon svg{width:20px;height:20px}
+.loc-details,.item-text{flex:1;min-width:0;display:flex;flex-direction:column;text-align:start}
+.loc-details strong,.item-text strong{font-size:14px}
+.loc-details span{font-size:12px;color:var(--text-muted);line-height:1.6}
+.loc-arrow{width:20px;height:20px;color:#9CA3AF;flex-shrink:0}
+[dir=ltr] .loc-arrow{transform:scaleX(-1)}
+.divider-line{height:1px;background:var(--border);margin:8px 0}
+.addresses-list-sheet{display:flex;flex-direction:column;gap:8px}
+.list-note{text-align:center;font-size:13px;color:var(--text-muted);padding:8px}
+.address-item-sheet{padding:10px 12px;border:1px solid var(--border)}
+.item-icon{color:var(--text-muted);display:flex}
+.item-icon svg{width:20px;height:20px}
+.item-text span{font-size:12px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.edit-btn,.header-btn{width:36px;height:36px;flex-shrink:0;border:0;border-radius:50%;background:var(--bg-body);display:grid;place-items:center}
+.edit-btn svg{width:16px;height:16px}
+.btn-add-address{width:100%;margin-top:12px;padding:12px;border:0;border-radius:12px;background:var(--primary);color:#fff;font-size:15px;font-weight:700;display:flex;justify-content:center;align-items:center;gap:8px}
+.btn-add-address svg{width:18px;height:18px}
+
+/* نافذة الإضافة والتعديل */
+.modal-overlay{position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.5);display:flex;justify-content:center;align-items:flex-end;transition:opacity .25s,visibility .25s}
+.modal-overlay.hidden{opacity:0;visibility:hidden}
+.modal-card{width:100%;max-width:500px;max-height:94%;display:flex;flex-direction:column;background:#fff;border-radius:20px 20px 0 0}
+.modal-header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)}
+.modal-header h2{font-size:17px}
+.modal-body{flex:1;min-height:0;overflow-y:auto;padding:16px}
+.modal-footer{display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border)}
+.btn{flex:1;padding:12px;border:0;border-radius:12px;font-size:15px;font-weight:700}
+.btn:disabled{opacity:.6}
+.btn-primary{background:var(--primary);color:#fff}
+.btn-outline{background:none;border:1px solid var(--border)}
+.btn-danger{background:var(--danger);color:#fff}
+
+/* البحث: الحقل والزر عنصران منفصلان */
+.search-bar{position:relative;z-index:20;display:flex;gap:8px;margin-bottom:12px}
+.search-bar input{flex:1;min-width:0;height:46px;padding:0 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-body);font-size:16px;outline:0}
+.search-bar input:focus{border-color:var(--primary);background:#fff}
+.search-go-btn{width:46px;height:46px;flex-shrink:0;border:0;border-radius:12px;background:var(--primary);color:#fff;display:grid;place-items:center}
+.search-go-btn svg{width:20px;height:20px}
+.search-suggestions{position:absolute;top:52px;inset-inline:0;max-height:220px;overflow-y:auto;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow)}
+.search-suggestions.hidden{display:none}
+.search-suggestions>*{display:block;width:100%;padding:10px 14px;border:0;border-bottom:1px solid var(--border);background:none;text-align:start;font-size:13px}
+.map-wrapper{position:relative;isolation:isolate;height:34vh;min-height:200px;max-height:300px;margin-bottom:8px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+#mapPicker{width:100%;height:100%;z-index:0}
+.gps-btn{bottom:10px;inset-inline-end:10px;color:var(--primary)}
+.map-hint{font-size:12px;color:var(--text-muted);text-align:center;margin-bottom:14px}
+
+/* النموذج */
+.type-tabs{display:flex;gap:8px;margin-bottom:14px}
+.type-tab{flex:1;padding:8px;display:flex;flex-direction:column;align-items:center;gap:4px;border:1px solid transparent;border-radius:12px;background:var(--bg-body);color:var(--text-muted);font-size:13px;font-weight:600}
+.type-tab.active{background:var(--primary-light);color:var(--primary);border-color:var(--primary)}
+.type-tab svg{width:20px;height:20px}
+.form-group{margin-bottom:12px}
+.form-group label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.form-group input{width:100%;height:46px;padding:0 14px;border:1px solid var(--border);border-radius:12px;font-size:16px;outline:0;text-align:start}
+.form-group input:focus{border-color:var(--primary)}
+.switch-row{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:var(--bg-body);font-size:14px;font-weight:600}
+.switch-row input{width:22px;height:22px;accent-color:var(--primary)}
+
+/* تأكيد الحذف والتنبيهات */
+.modal-sm{max-width:360px;margin:20px;padding:20px;border-radius:20px;text-align:center;align-self:center}
+.toast-container{position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:9999;width:max-content;max-width:90%;pointer-events:none}
+.toast{margin-bottom:8px;padding:10px 18px;border-radius:30px;background:var(--text-main);color:#fff;font-size:13px;font-weight:600;text-align:center}
+@media (min-width:768px){.modal-overlay{align-items:center}.modal-card{border-radius:20px}}
