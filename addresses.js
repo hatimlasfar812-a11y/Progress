@@ -26,6 +26,7 @@ let currentUser = null;
 let addresses = [];
 let unsubscribeAddresses = null;
 let mapInstance = null;
+let mapContainerInstance = null;
 let mapMarker = null;
 let currentLat = 34.6814;
 let currentLng = -1.9086;
@@ -149,48 +150,23 @@ function typeIcon(type) {
 
 function renderAddresses() {
   if (!addresses.length) {
-    list.innerHTML = `
-      <div class="empty-state">
-        <i data-lucide="map-pin-off"></i>
-        <h3>لا توجد عناوين بعد</h3>
-        <p>أضف عنوانك الأول لتسهيل عملية التوصيل</p>
-      </div>`;
-    refreshIcons();
+    list.innerHTML = `<div class="empty-state" style="padding:20px;text-align:center;"><p style="color:#6B7280;font-size:13px;">لا توجد عناوين محفوظة</p></div>`;
     return;
   }
-
-  list.innerHTML = addresses.map((a, idx) => `
-    <div class="address-card ${a.isDefault ? 'is-default' : ''}" style="animation-delay: ${idx * 0.05}s">
-      <div class="address-card-header">
-        <div class="address-type">
-          <div class="type-icon">
-            <i data-lucide="${typeIcon(a.type || 'other')}"></i>
-          </div>
-          <div class="type-info">
-            <h3>${escapeHtml(a.title || typeLabel(a.type))}</h3>
-            <span>${typeLabel(a.type || 'other')}</span>
-          </div>
-        </div>
-        ${a.isDefault ? `<span class="default-badge"><i data-lucide="star"></i> افتراضي</span>` : ""}
+  
+  list.innerHTML = addresses.map((a) => `
+    <div class="address-item-sheet" onclick="selectAddress('${a.id}')">
+      <div class="item-icon"><i data-lucide="${typeIcon(a.type || 'other')}"></i></div>
+      <div class="item-text">
+        <strong>${escapeHtml(a.title || typeLabel(a.type))}</strong>
+        <span>${escapeHtml(a.address)}</span>
       </div>
-
-      <div class="address-body">
-        <div class="address-main">
-          <i data-lucide="map-pin"></i>
-          <span>${escapeHtml(a.address || "")}</span>
-        </div>
-        ${a.details ? `<div class="address-details"><i data-lucide="info"></i><span>${escapeHtml(a.details)}</span></div>` : ""}
-        ${a.phone ? `<div class="address-phone"><i data-lucide="phone"></i><span dir="ltr">${escapeHtml(a.phone)}</span></div>` : ""}
-      </div>
-
-      <div class="address-actions">
-        ${!a.isDefault ? `<button class="action-default" onclick="setDefaultAddress('${a.id}')"><i data-lucide="star"></i> افتراضي</button>` : `<button class="action-default" disabled><i data-lucide="check-circle-2"></i> افتراضي</button>`}
-        <button class="action-edit" onclick="editAddress('${a.id}')"><i data-lucide="pencil"></i> تعديل</button>
-        <button class="action-delete" onclick="deleteAddress('${a.id}')"><i data-lucide="trash-2"></i> حذف</button>
-      </div>
+      <button class="edit-btn" onclick="event.stopPropagation(); editAddress('${a.id}')">
+        <i data-lucide="pencil"></i>
+      </button>
     </div>
   `).join("");
-
+  
   refreshIcons();
 }
 
@@ -240,54 +216,49 @@ function resetForm() {
 
 /* ===== MAP ===== */
 function initMap() {
-  const container = document.getElementById("mapPicker");
-  if (!container) return;
-
-  if (mapInstance) {
-    setTimeout(() => { try { mapInstance.invalidateSize(); } catch (e) {} }, 200);
-    return;
-  }
+  const container = document.getElementById("mapContainer");
+  if (!container || mapContainerInstance) return;
 
   if (typeof L === "undefined") return;
 
   try {
-    mapInstance = L.map("mapPicker", {
+    mapContainerInstance = L.map("mapContainer", {
       center: OUJDA_CENTER,
-      zoom: 14,
-      zoomControl: true,
-      attributionControl: true
+      zoom: 15,
+      zoomControl: false, // إخفاء أزرار الزوم الافتراضية
+      attributionControl: false
     });
 
     L.tileLayer("https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap France",
-      subdomains: "abc",
       maxZoom: 19,
-      crossOrigin: true
-    }).addTo(mapInstance);
+    }).addTo(mapContainerInstance);
 
-    const customIcon = L.divIcon({
-      className: "custom-marker",
-      html: `<div style="width:20px;height:20px;background:var(--brand);border:3px solid #fff;border-radius:50%;box-shadow:0 2px 5px rgba(0,0,0,0.3);"></div>`,
-      iconSize: [20, 20],
-      iconAnchor: [10, 10]
+    // تحديث النص عند تحريك الخريطة
+    mapContainerInstance.on("moveend", () => {
+        const center = mapContainerInstance.getCenter();
+        currentLat = center.lat;
+        currentLng = center.lng;
+        // يمكنك هنا إضافة استدعاء Reverse Geocoding لتحديث النص تلقائياً
+        // لكن لتجنب استهلاك الـ API، سنتركه يحدث عند الضغط على "موقعي الحالي"
     });
 
-    mapMarker = L.marker(OUJDA_CENTER, { icon: customIcon, draggable: true, autoPan: true }).addTo(mapInstance);
-
-    mapMarker.on("dragend", () => {
-      const pos = mapMarker.getLatLng();
-      currentLat = pos.lat;
-      currentLng = pos.lng;
-    });
-
-    mapInstance.on("click", (e) => {
-      currentLat = e.latlng.lat;
-      currentLng = e.latlng.lng;
-      mapMarker.setLatLng([currentLat, currentLng]);
-    });
-
-    setTimeout(() => { try { mapInstance.invalidateSize(); } catch (e) {} }, 400);
-    setTimeout(() => { try { mapInstance.invalidateSize(); } catch (e) {} }, 800);
+    // الخريطة داخل المودال (الاحتياطية)
+    const modalContainer = document.getElementById("mapPicker");
+    if (modalContainer && !mapInstance) {
+         mapInstance = L.map("mapPicker", { center: OUJDA_CENTER, zoom: 15 });
+         L.tileLayer("https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png").addTo(mapInstance);
+         const customIcon = L.divIcon({
+            className: "custom-marker",
+            html: `<div style="width:20px;height:20px;background:#059669;border:3px solid #fff;border-radius:50%;"></div>`,
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
+         });
+         mapMarker = L.marker(OUJDA_CENTER, { icon: customIcon, draggable: true }).addTo(mapInstance);
+         mapMarker.on("dragend", () => {
+            const pos = mapMarker.getLatLng();
+            currentLat = pos.lat; currentLng = pos.lng;
+         });
+    }
 
   } catch (err) {
     console.error("Map init error:", err);
@@ -414,6 +385,64 @@ window.setDefaultAddress = async function (id) {
   } catch (err) {
     showToast("فشل التعيين", "error", "alert-circle");
   }
+};
+// ✅ اختيار عنوان من القائمة
+window.selectAddress = function(id) {
+  const addr = addresses.find(a => a.id === id);
+  if (!addr) return;
+  
+  localStorage.setItem("selectedAddress", addr.address);
+  if (addr.lat && addr.lng) {
+    localStorage.setItem("latitude", String(addr.lat));
+    localStorage.setItem("longitude", String(addr.lng));
+  }
+  // الرجوع للصفحة الرئيسية
+  window.location.href = "index.html";
+};
+
+// ✅ استخدام الموقع الحالي
+window.useCurrentLocation = function() {
+  if (!navigator.geolocation) return showToast("متصفحك لا يدعم تحديد الموقع", "error");
+  
+  showToast("جاري تحديد موقعك...", "info", "loader");
+  
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      
+      // تحديث الخريطة
+      if (mapContainerInstance) {
+        mapContainerInstance.setView([lat, lng], 16);
+      }
+      
+      // حفظ في الـ LocalStorage
+      localStorage.setItem("latitude", String(lat));
+      localStorage.setItem("longitude", String(lng));
+      
+      // (اختياري) جلب اسم الشارع عبر Nominatim
+      fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=ar`)
+        .then(res => res.json())
+        .then(data => {
+            const addressName = data.display_name ? data.display_name.split(",").slice(0, 3).join(",") : "موقعي الحالي";
+            localStorage.setItem("selectedAddress", addressName);
+            document.getElementById("currentAddressText").textContent = addressName;
+            showToast("تم تحديد موقعك", "success", "check-circle");
+            
+            // العودة للرئيسية
+            setTimeout(() => window.location.href = "index.html", 1000);
+        })
+        .catch(() => {
+            localStorage.setItem("selectedAddress", "موقعي الحالي");
+            document.getElementById("currentAddressText").textContent = "موقعي الحالي";
+            setTimeout(() => window.location.href = "index.html", 1000);
+        });
+    },
+    (err) => {
+      showToast("فشل تحديد الموقع. تأكد من الصلاحيات.", "error");
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
 };
 
 /* ===== SAVE ADDRESS ===== */
@@ -570,5 +599,6 @@ document.addEventListener("click", (e) => {
 /* ===== BOOT ===== */
 document.addEventListener("DOMContentLoaded", () => {
   refreshIcons();
+  initMap();
   setTimeout(refreshIcons, 300);
 });
