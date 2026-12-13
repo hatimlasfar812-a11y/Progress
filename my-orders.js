@@ -30,9 +30,16 @@ const translations = {
     st_on_the_way: "En route",
     st_delivered: "Livré",
     st_cancelled: "Annulé",
-    st_rejected: "Refusée"
-  },
-  ar: {
+        st_rejected: "Refusée",
+      label_restaurant: "Restaurant",
+      label_driver: "Livreur",
+      rated: "Noté",
+      not_rated: "Non noté",
+      rate_experience: "Noter l'expérience",
+      rate_restaurant: "Noter le restaurant",
+      rate_driver: "Noter le livreur"
+    },
+    ar: {
     page_title: "طلباتي",
     back: "رجوع",
     order_num: "طلب",
@@ -56,9 +63,16 @@ const translations = {
     st_on_the_way: "في الطريق",
     st_delivered: "تم التوصيل",
     st_cancelled: "ملغى",
-    st_rejected: "مرفوض"
-  },
-  en: {
+       st_rejected: "مرفوض",
+      label_restaurant: "المطعم",
+      label_driver: "السائق",
+      rated: "تم التقييم",
+      not_rated: "لم يُقيَّم",
+      rate_experience: "قيّم تجربتك",
+      rate_restaurant: "قيّم المطعم",
+      rate_driver: "قيّم السائق"
+    },
+    en: {
     page_title: "My Orders",
     back: "Back",
     order_num: "Order",
@@ -82,9 +96,16 @@ const translations = {
     st_on_the_way: "On the way",
     st_delivered: "Delivered",
     st_cancelled: "Cancelled",
-    st_rejected: "Rejected"
-  }
-};
+        st_rejected: "Rejected",
+      label_restaurant: "Restaurant",
+      label_driver: "Driver",
+      rated: "Rated",
+      not_rated: "Not rated",
+      rate_experience: "Rate your experience",
+      rate_restaurant: "Rate restaurant",
+      rate_driver: "Rate driver"
+    }
+    };
 
 function getLang() {
   const l = QuicklyCore.getLang ? QuicklyCore.getLang() : "fr";
@@ -186,6 +207,69 @@ function normalizeStatus(raw) {
 }
 
 const isActiveOrder = order => !["delivered", "cancelled", "rejected"].includes(normalizeStatus(order.status));
+// ---------- حالة التقييم (مصدرها مستندات التقييم، معرّف المستند = orderId) ----------
+const reviewedRestaurant = new Set();
+const reviewedDriver = new Set();
+const reviewsReady = { restaurant: false, driver: false };
+let lastOrders = [];
+let reviewUnsubs = [];
+
+function rerenderOrders() {
+  if (lastOrders.length) renderOrders(lastOrders);
+}
+
+function startReviewWatch(uid) {
+  [
+    ["restaurant_reviews", reviewedRestaurant, "restaurant"],
+    ["driver_reviews", reviewedDriver, "driver"]
+  ].forEach(([col, store, key]) => {
+    reviewUnsubs.push(onSnapshot(
+      query(collection(db, col), where("userId", "==", uid)),
+      snap => {
+        store.clear();
+        snap.forEach(d => store.add(d.id));
+        reviewsReady[key] = true;
+        rerenderOrders();
+      },
+      err => console.warn("Reviews (" + col + "):", err) // عند الفشل لا نعرض أي طلب تقييم
+    ));
+  });
+}
+
+function stopReviewWatch() {
+  reviewUnsubs.forEach(u => u());
+  reviewUnsubs = [];
+  reviewedRestaurant.clear();
+  reviewedDriver.clear();
+  reviewsReady.restaurant = false;
+  reviewsReady.driver = false;
+}
+
+function reviewSection(order, norm) {
+  if (norm !== "delivered" || !reviewsReady.restaurant || !reviewsReady.driver) return "";
+  
+  const items = [];
+  if (order.restaurantId) items.push({ kind: "restaurant", done: reviewedRestaurant.has(order.id) });
+  if (order.driverId) items.push({ kind: "driver", done: reviewedDriver.has(order.id) }); // لا سائق = لا تقييم سائق
+  if (!items.length) return "";
+  
+  const chips = items.map(i => `
+    <span class="rate-chip${i.done ? " is-done" : ""}">
+      <i data-lucide="${i.done ? "check" : "star"}"></i>
+      <span>${esc(t("label_" + i.kind))} · ${esc(t(i.done ? "rated" : "not_rated"))}</span>
+    </span>`).join("");
+  
+  // بعد إتمام التقييمين: تبقى الحالة ظاهرة ولا يظهر أي زر جديد
+  const pending = items.filter(i => !i.done);
+  const cta = pending.length ?
+    `<a class="rate-btn" href="track-order.html?id=${encodeURIComponent(order.id)}&rate=${pending[0].kind}">
+         <i data-lucide="star"></i><span>${esc(t(pending.length > 1 ? "rate_experience" : "rate_" + pending[0].kind))}</span>
+       </a>` :
+    "";
+  
+  return `<div class="review-row"><div class="review-chips">${chips}</div>${cta}</div>`;
+}
+
 
 // =========================================
 // RENDER
@@ -202,7 +286,10 @@ function orderCard(order) {
   const logo = order.restaurantLogo || order.restaurantImage || order.logo || "";
   const letter = (String(restName).trim()[0] || "B").toUpperCase();
 
+    const reviewRow = reviewSection(order, norm);
+  
   const progress = active
+  
     ? `<div class="progress" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i < Math.min(4, info.step + 1) ? "on" : ""}"></i>`).join("")}</div>`
     : "";
 
@@ -236,6 +323,7 @@ function orderCard(order) {
         <span class="date"><i data-lucide="calendar"></i><span>${esc(dateStr)}</span></span>
         <span class="price">${esc(totalVal)} DH</span>
       </div>
+            ${reviewRow}
       ${actions}
     </article>`;
 }
@@ -296,12 +384,15 @@ let unsubscribeOrders = null;
 
 onAuthStateChanged(auth, (user) => {
   if (unsubscribeOrders) { unsubscribeOrders(); unsubscribeOrders = null; }
+  stopReviewWatch();
 
   if (!user) {
     location.href = "login.html";
     return;
   }
 
+  startReviewWatch(user.uid);
+  
   const q = query(
     collection(db, "orders"),
     where("uid", "==", user.uid)
@@ -309,12 +400,11 @@ onAuthStateChanged(auth, (user) => {
 
   // استخدام onSnapshot للتحديث الفوري
   unsubscribeOrders = onSnapshot(q, (snapshot) => {
-
     if (snapshot.empty) {
+      lastOrders = [];
       renderEmpty();
       return;
     }
-
     // تحويل البيانات إلى مصفوفة وترتيبها من الأحدث للأقدم
     const orders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
@@ -324,12 +414,13 @@ onAuthStateChanged(auth, (user) => {
       return dateB - dateA;
     });
 
+    lastOrders = orders;
     renderOrders(orders);
-
-  }, (err) => {
+    
+    }, (err) => {
     console.error("Error fetching orders:", err);
     ordersContainer.innerHTML = `<div class="empty-state"><p class="error-text">${esc(t("load_error"))}</p></div>`;
   });
 });
 
-window.addEventListener("pagehide", () => { if (unsubscribeOrders) unsubscribeOrders(); });
+
