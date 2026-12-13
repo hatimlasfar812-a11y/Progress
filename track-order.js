@@ -516,8 +516,9 @@ function renderDelivered() {
 
   if (!delivered) return;
 
-  $("rateBtn").classList.toggle("hidden", !!orderData.reviewed);
+  $("rateBtn").classList.toggle("hidden", !reviewsReady() || allReviewsDone());
   triggerConfetti();
+  maybeAutoOpenRating();
 }
 
 /* ===== CONFETTI ===== */
@@ -702,11 +703,13 @@ function startListening() {
   const params = new URLSearchParams(location.search);
   orderId = params.get("id") || params.get("orderId") || localStorage.getItem("lastOrderId");
 
-  if (!orderId) {
+    if (!orderId) {
     showError();
     return;
   }
-
+  
+  startReviewListeners();
+  
   unsubscribeOrder = onSnapshot(
     doc(db, "orders", orderId),
     snap => {
@@ -762,6 +765,7 @@ onAuthStateChanged(auth, user => {
 window.addEventListener("pagehide", () => {
   if (unsubscribeOrder) unsubscribeOrder();
   if (unsubscribeDriver) unsubscribeDriver();
+  stopReviewListeners();
   if (etaTimer) clearInterval(etaTimer);
 });
 
@@ -777,44 +781,246 @@ handle.addEventListener("click", toggleSheet);
 handle.addEventListener("keydown", e => {
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleSheet(); }
 });
+/* ===== RATING (restaurant + driver, independent) ===== */
+const RV_I18N = {
+  fr: {
+    tab_restaurant: "Restaurant", tab_driver: "Livreur",
+    q_restaurant: "Comment était votre repas ?",
+    q_driver: "Comment s'est passée la livraison ?",
+    ph_restaurant: "Un commentaire sur le restaurant (optionnel)",
+    ph_driver: "Un commentaire sur le livreur (optionnel)",
+    labels: ["", "Très mauvais", "Mauvais", "Correct", "Bien", "Excellent"],
+    choose: "Choisir une note", pick: "Choisissez une note",
+    close: "Fermer", sending: "Envoi...",
+    thanks: "Merci pour votre avis", sent_note: "Votre avis a bien été envoyé",
+    already: "Déjà noté", denied: "Avis refusé ou déjà envoyé",
+    failed: "Échec de l'envoi, réessayez",
+    default_restaurant: "Restaurant", default_driver: "Livreur"
+  },
+  ar: {
+    tab_restaurant: "المطعم", tab_driver: "السائق",
+    q_restaurant: "كيف كانت وجبتك؟",
+    q_driver: "كيف كان التوصيل؟",
+    ph_restaurant: "تعليق عن المطعم (اختياري)",
+    ph_driver: "تعليق عن السائق (اختياري)",
+    labels: ["", "سيء جداً", "سيء", "مقبول", "جيد", "ممتاز"],
+    choose: "اختر تقييماً", pick: "اختر عدد النجوم",
+    close: "إغلاق", sending: "جاري الإرسال...",
+    thanks: "شكراً لتقييمك", sent_note: "تم إرسال تقييمك بنجاح",
+    already: "تم التقييم مسبقاً", denied: "التقييم مرفوض أو أُرسل مسبقاً",
+    failed: "فشل الإرسال، حاول مرة أخرى",
+    default_restaurant: "المطعم", default_driver: "السائق"
+  },
+  en: {
+    tab_restaurant: "Restaurant", tab_driver: "Driver",
+    q_restaurant: "How was your meal?",
+    q_driver: "How was the delivery?",
+    ph_restaurant: "A comment about the restaurant (optional)",
+    ph_driver: "A comment about the driver (optional)",
+    labels: ["", "Very bad", "Bad", "Okay", "Good", "Excellent"],
+    choose: "Choose a rating", pick: "Choose a rating",
+    close: "Close", sending: "Sending...",
+    thanks: "Thanks for your feedback", sent_note: "Your review has been sent",
+    already: "Already rated", denied: "Review rejected or already sent",
+    failed: "Could not send, please try again",
+    default_restaurant: "Restaurant", default_driver: "Driver"
+  }
+};
 
-/* ===== RATING ===== */
-const ratingLabels = ["", "سيء جداً", "سيء", "مقبول", "جيد", "ممتاز"];
+function rvLang() {
+  const l = window.QuicklyCore?.getLang?.() || "fr";
+  return RV_I18N[l] ? l : "fr";
+}
+const rv = key => RV_I18N[rvLang()][key];
 
-function resetRatingForm() {
-  selectedRating = 0;
-  document.querySelectorAll(".star-btn").forEach(b => b.classList.remove("active"));
-  $("ratingLabel").textContent = "اختر تقييماً";
-  $("ratingLabel").classList.remove("has-value");
-  $("ratingComment").value = "";
+// وثيقة واحدة لكل طلب ولكل نوع، ومعرّفها = orderId (لا يمكن تقييم نفس الطلب مرتين)
+const REVIEW_COL = { restaurant: "restaurant_reviews", driver: "driver_reviews" };
+
+const reviews = { restaurant: null, driver: null };          // التقييم المحفوظ أو null
+const reviewLoaded = { restaurant: false, driver: false };
+const reviewDrafts = {                                       // مسودات تبقى عند إغلاق النافذة
+  restaurant: { rating: 0, comment: "" },
+  driver: { rating: 0, comment: "" }
+};
+let activeReviewTab = "restaurant";
+let reviewUnsubs = [];
+let autoRateKind = new URLSearchParams(location.search).get("rate");
+
+function reviewKinds() {
+  const kinds = [];
+  if (orderData?.restaurantId) kinds.push("restaurant");
+  if (orderData?.driverId) kinds.push("driver");   // لا تقييم سائق بدون سائق مرتبط
+  return kinds;
+}
+const reviewsReady = () => reviewLoaded.restaurant && reviewLoaded.driver;
+const allReviewsDone = () => reviewKinds().every(k => !!reviews[k]);
+
+function startReviewListeners() {
+  stopReviewListeners();
+  Object.keys(REVIEW_COL).forEach(kind => {
+    const unsub = onSnapshot(
+      doc(db, REVIEW_COL[kind], orderId),
+      snap => {
+        reviews[kind] = snap.exists() ? snap.data() : null;
+        reviewLoaded[kind] = true;
+        onReviewsChanged();
+      },
+      err => {
+        console.warn("Review listener (" + kind + "):", err);
+        reviewLoaded[kind] = true;
+        onReviewsChanged();
+      }
+    );
+    reviewUnsubs.push(unsub);
+  });
 }
 
-function openRatingModal() {
-  if (orderData?.reviewed) {
-    showToast("تم التقييم مسبقاً", "error");
-    return;
+function stopReviewListeners() {
+  reviewUnsubs.forEach(u => u());
+  reviewUnsubs = [];
+}
+
+function onReviewsChanged() {
+  if (!orderData) return;
+  renderDelivered();
+  if (!$("ratingModal").classList.contains("hidden")) renderReviewSheet();
+}
+
+function targetInfo(kind) {
+  if (kind === "driver") {
+    return {
+      name: orderData.driverName || driverProfile?.name || rv("default_driver"),
+      photo: orderData.driverPhoto || orderData.driverImage || ""
+    };
   }
-  $("ratingModal").classList.remove("hidden");
+  return {
+    name: place?.name || orderData.restaurantName || rv("default_restaurant"),
+    photo: orderData.restaurantLogo || ""
+  };
+}
+
+function renderReviewStars() {
+  const kind = activeReviewTab;
+  const saved = reviews[kind];
+  const rating = saved ? Number(saved.rating) || 0 : reviewDrafts[kind].rating;
+
+  document.querySelectorAll(".star-btn").forEach(b => {
+    b.classList.toggle("active", parseInt(b.dataset.value, 10) <= rating);
+    b.disabled = !!saved;
+  });
+  $("starsRow").classList.toggle("is-locked", !!saved);
+
+  const label = $("ratingLabel");
+  label.textContent = rating > 0 ? rv("labels")[rating] : rv("choose");
+  label.classList.toggle("has-value", rating > 0);
+}
+
+function renderReviewSheet() {
+  const kinds = reviewKinds();
+  if (!kinds.length) { closeRatingModal(); return; }
+  if (!kinds.includes(activeReviewTab)) activeReviewTab = kinds[0];
+
+  const kind = activeReviewTab;
+  const saved = reviews[kind];
+
+  // التبويبات
+  $("rvTabs").classList.toggle("hidden", kinds.length < 2);
+  document.querySelectorAll(".rv-tab").forEach(tab => {
+    const k = tab.dataset.target;
+    tab.classList.toggle("hidden", !kinds.includes(k));
+    tab.classList.toggle("active", k === kind);
+    tab.setAttribute("aria-selected", String(k === kind));
+    tab.querySelector(".rv-tab-label").textContent = rv("tab_" + k);
+    tab.querySelector(".rv-tab-check")?.classList.toggle("hidden", !reviews[k]);
+  });
+
+  // بطاقة الهدف (اسم + شعار/صورة أو الحرف الأول)
+  const info = targetInfo(kind);
+  $("rvTargetKind").textContent = rv("tab_" + kind);
+  $("rvTargetName").textContent = info.name;
+
+  const av = $("rvAvatar");
+  av.replaceChildren();
+  const letter = document.createElement("span");
+  letter.textContent = (String(info.name).trim()[0] || "B").toUpperCase();
+  av.appendChild(letter);
+  if (info.photo) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = info.photo;
+    img.onerror = () => img.remove();
+    av.appendChild(img);
+  }
+
+  // السؤال + التعليق
+  $("rvQuestion").textContent = rv("q_" + kind);
+  const box = $("ratingComment");
+  box.placeholder = rv("ph_" + kind);
+  box.value = saved ? (saved.feedback || "") : reviewDrafts[kind].comment;
+  box.disabled = !!saved;
+
+  // الأزرار
+  $("submitRatingBtn").classList.toggle("hidden", !!saved);
+  $("rvCloseBtn").textContent = rv("close");
+  $("rvCloseBtn").classList.toggle("rv-wide", !!saved);
+  $("rvDone").textContent = rv("sent_note");
+  $("rvDone").classList.toggle("hidden", !saved);
+
+  renderReviewStars();
   refreshIcons();
 }
 
+function openRatingModal(preferred) {
+  if (!orderData || getStatus() !== "delivered") return;
+
+  const kinds = reviewKinds();
+  if (!kinds.length || allReviewsDone()) {
+    showToast(rv("already"), "error");
+    return;
+  }
+
+  activeReviewTab = kinds.includes(preferred) && !reviews[preferred]
+    ? preferred
+    : kinds.find(k => !reviews[k]);
+
+  $("ratingModal").classList.remove("hidden");
+  renderReviewSheet();
+}
+
+// الإغلاق لا يمسح المسودات ولا التقييمات المحفوظة
 function closeRatingModal() {
   $("ratingModal").classList.add("hidden");
-  resetRatingForm();
+}
+
+// فتح تلقائي عند القدوم من My Orders (?rate=restaurant | driver)
+function maybeAutoOpenRating() {
+  if (!autoRateKind || !orderData || getStatus() !== "delivered" || !reviewsReady()) return;
+  const kind = autoRateKind;
+  autoRateKind = null;
+  if (!allReviewsDone()) openRatingModal(kind);
 }
 
 document.querySelectorAll(".star-btn").forEach(btn => {
   btn.addEventListener("click", () => {
-    selectedRating = parseInt(btn.dataset.value, 10);
-    document.querySelectorAll(".star-btn").forEach(b => {
-      b.classList.toggle("active", parseInt(b.dataset.value, 10) <= selectedRating);
-    });
-    $("ratingLabel").textContent = ratingLabels[selectedRating] || "اختر تقييماً";
-    $("ratingLabel").classList.toggle("has-value", selectedRating > 0);
+    if (reviews[activeReviewTab]) return;
+    reviewDrafts[activeReviewTab].rating = parseInt(btn.dataset.value, 10);
+    renderReviewStars();
   });
 });
 
-$("rateBtn").addEventListener("click", openRatingModal);
+$("ratingComment").addEventListener("input", () => {
+  if (!reviews[activeReviewTab]) reviewDrafts[activeReviewTab].comment = $("ratingComment").value;
+});
+
+document.querySelectorAll(".rv-tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    activeReviewTab = tab.dataset.target;
+    renderReviewSheet();
+  });
+});
+
+$("rateBtn").addEventListener("click", () => openRatingModal());
 document.querySelectorAll("[data-close-rating]").forEach(el => el.addEventListener("click", closeRatingModal));
 
 $("ratingModal").addEventListener("click", e => {
@@ -825,56 +1031,61 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !$("ratingModal").classList.contains("hidden")) closeRatingModal();
 });
 
-$("submitRatingBtn").addEventListener("click", async () => {
-  if (selectedRating === 0) {
-    showToast("اختر عدد النجوم", "error");
-    return;
-  }
-  if (!currentUser || !orderData) return;
+async function submitReview() {
+  const kind = activeReviewTab;
+  const draft = reviewDrafts[kind];
+
+  if (!currentUser || !orderData || getStatus() !== "delivered") return;
+  if (!reviewKinds().includes(kind)) return;
+  if (reviews[kind]) { showToast(rv("already"), "error"); return; }
+  if (draft.rating < 1) { showToast(rv("pick"), "error"); return; }
 
   const btn = $("submitRatingBtn");
   const originalHtml = btn.innerHTML;
   btn.disabled = true;
-  btn.innerHTML = `<i data-lucide="loader"></i><span>جاري الإرسال...</span>`;
+  btn.innerHTML = `<i data-lucide="loader"></i><span>${rv("sending")}</span>`;
   refreshIcons();
 
+  const payload = {
+    orderId,
+    restaurantId: orderData.restaurantId || null,
+
+    rating: draft.rating,
+    feedback: draft.comment.trim(),
+    createdAt: serverTimestamp(),
+    verified: true
+  };
+  if (kind === "driver") {
+    payload.driverId = orderData.driverId;
+    payload.driverName = orderData.driverName || "";
+  } else {
+    payload.restaurantName = orderData.restaurantName || place?.name || "";
+  }
+
   try {
-    // معرّف الوثيقة = رقم الطلب: لا يمكن تقييم الطلب مرتين
-    await setDoc(doc(db, "driver_reviews", orderId), {
-      orderId: orderData.id,
-      restaurantId: orderData.restaurantId || null,
-      driverId: orderData.driverId || null,
-      driverName: orderData.driverName || "",
-      customerId: currentUser.uid,
-      customerName: orderData.customerName || "عميل",
-      rating: selectedRating,
-      feedback: $("ratingComment").value.trim(),
-      createdAt: serverTimestamp(),
-      verified: true
-    });
+    await setDoc(doc(db, REVIEW_COL[kind], orderId), payload);
 
-    try {
-      await updateDoc(doc(db, "orders", orderId), {
-        reviewed: true,
-        reviewedAt: serverTimestamp()
-      });
-    } catch (err) {
-      console.warn("Could not flag order as reviewed:", err);
+    reviewDrafts[kind] = { rating: 0, comment: "" };
+    showToast(rv("thanks"));
+
+    const next = reviewKinds().find(k => k !== kind && !reviews[k]);
+    if (next) {
+      activeReviewTab = next;     // ننتقل للتقييم الآخر إن لم يتم
+      renderReviewSheet();
+    } else {
+      closeRatingModal();
     }
-
-    closeRatingModal();
-    $("rateBtn").classList.add("hidden");
-    showToast("شكراً لتقييمك! ⭐");
-
   } catch (err) {
     console.error(err);
-    showToast("فشل الإرسال، حاول مرة أخرى", "error");
+    showToast(err?.code === "permission-denied" ? rv("denied") : rv("failed"), "error");
   } finally {
     btn.disabled = false;
     btn.innerHTML = originalHtml;
     refreshIcons();
   }
-});
+}
+
+$("submitRatingBtn").addEventListener("click", submitReview);
 
 /* ===== BOOT ===== */
 refreshIcons();
