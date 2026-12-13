@@ -1,4 +1,4 @@
-import { db, auth } from "./firebase.js";
+import { db, auth } from "./driver-firebase.js";
 import { initFCM, clearFCMAuth } from "./notifications.js?v=2"; // أضفنا ?v=2 هنا
 
 import {
@@ -31,6 +31,9 @@ const $ = id => document.getElementById(id);
 const isDelivered = s => ["delivered", "تم التوصيل"].includes(s);
 const isCancelled = s => ["cancelled", "Cancelled", "rejected", "مرفوض", "ملغي"].includes(s);
 const isOfferEligible = s => s === "searching_driver";
+
+// إحصاءات تقييم السائق (من driver_reviews): { average, count } أو null
+let ratingStats = null;
 
 /* ===================== EXTERNAL ORDER HELPERS ===================== */
 function isExternalOrder(order) {
@@ -350,6 +353,7 @@ function cleanupAll() {
   if (state.map) { try { state.map.remove(); } catch (_) {} state.map = null; }
   state.currentOffer = null; state.driverData = null; state.user = null;
   state.activeOrders = []; state.offerDocs = []; state.historyOrders = []; state.dismissed.clear();
+  ratingStats = null;
 }
 
 /* ===================== AUTH ===================== */
@@ -381,7 +385,8 @@ initFCM({ db, auth, appType: "driver" })
 
 
     if (["online", "online_busy"].includes(state.driverData.status)) startHeartbeatAndGPS();
-    subscribeDriverSnapshot(driverDocId);   // ← مرة واحدة فقط
+    subscribeDriverSnapshot(driverDocId); // ← مرة واحدة فقط
+    subscribeDriverReviews(driverDocId);
   } catch (err) {
     console.error("Driver authentication error:", err);
     $("appLoader")?.classList.add("hidden"); $("view-login")?.classList.add("active");
@@ -422,10 +427,10 @@ function fillDriverProfile() {
   ["driverNameHome", "menuName", "profileName"].forEach(id => setText(id, name));
   ["menuPhone", "profilePhone"].forEach(id => setText(id, phone));
   ["menuAvatar", "profileAvatar"].forEach(id => setImage(id, image, name));
-  setText("profileRating", d.rating?.average ? Number(d.rating.average).toFixed(1) : "لا يوجد تقييم بعد");
+  renderDriverRating(d);
   setText("profileDriverId", d.driverId || "—");
   setText("verificationStatus", d.verificationStatus === "verified" ? "الحساب موثق" : d.verificationStatus === "rejected" ? "الوثائق مرفوضة" : "التحقق قيد المراجعة");
-  setText("homeRating", d.rating?.average ? Number(d.rating.average).toFixed(1) : "—");
+  // homeRating يُحدَّث داخل renderDriverRating
   setText("vType", vehicleName(d.vehicle)); setText("vPlate", d.plate || "غير مسجل");
   if ($("editName")) $("editName").value = d.name || "";
   if ($("editPhone")) $("editPhone").value = d.phone || "";
@@ -493,7 +498,30 @@ function subscribeDriverSnapshot(driverId) {
   }, error => console.error("Driver snapshot error:", error));
   state.unsubscribers.push(unsub);
 }
+/* ===================== DRIVER RATING (من driver_reviews) ===================== */
+function subscribeDriverReviews(driverId) {
+  ratingStats = null;
+  const q = query(collection(db, "driver_reviews"), where("driverId", "==", driverId));
+  const unsub = onSnapshot(q, snap => {
+    let sum = 0, count = 0;
+    snap.forEach(d => {
+      const r = Number(d.data().rating);
+      if (Number.isFinite(r) && r >= 1 && r <= 5) { sum += r; count++; }
+    });
+    ratingStats = count ? { average: sum / count, count } : null;
+    renderDriverRating();
+  }, error => console.warn("Driver reviews listener error:", error));
+  state.unsubscribers.push(unsub);   // يُلغى تلقائياً في cleanupAll عند الخروج
+}
 
+function renderDriverRating(d = state.driverData) {
+  let avg = null, count = 0;
+  if (ratingStats) { avg = ratingStats.average; count = ratingStats.count; }
+  else if (d?.rating?.average) { avg = Number(d.rating.average); }
+
+  setText("profileRating", avg ? (count ? `${avg.toFixed(1)} (${count})` : avg.toFixed(1)) : "لا يوجد تقييم بعد");
+  setText("homeRating", avg ? avg.toFixed(1) : "—");
+}
 /* ===================== ONLINE TOGGLE ===================== */
 function setupOnlineToggle() {
   const toggle = $("onlineToggle"); const d = state.driverData; if (!toggle || !d) return;
@@ -730,7 +758,17 @@ async function acceptCurrentOffer() {
         updatedAt: serverTimestamp()
       });
     });
-
+    // 🔔 إرسال إشعار للزبون والمطعم بأن السائق استلم الطلب
+try {
+  const idToken = await state.user.getIdToken();
+  await fetch("https://blink-backend.hatimlasfar812.workers.dev/api/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + idToken },
+    body: JSON.stringify({ type: "order_assigned", orderId: selected.id })
+  });
+} catch (err) {
+  console.warn("فشل إرسال إشعار القبول للسائق:", err);
+}
     state.driverData.status = "online_busy";
     state.driverData.currentOrderId = selected.id;
     state.offerDocs = state.offerDocs.filter((o) => o.id !== selected.id);
