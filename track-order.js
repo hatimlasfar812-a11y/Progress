@@ -1049,7 +1049,10 @@ async function submitReview() {
   const payload = {
     orderId,
     restaurantId: orderData.restaurantId || null,
-
+      userId: currentUser.uid,
+      customerId: currentUser.uid,
+      customerName: orderData.customerName || "",
+      rating: draft.rating,
     rating: draft.rating,
     feedback: draft.comment.trim(),
     createdAt: serverTimestamp(),
