@@ -424,3 +424,7 @@ onAuthStateChanged(auth, (user) => {
 });
 
 
+window.addEventListener("pagehide", () => {
+  if (unsubscribeOrders) unsubscribeOrders();
+  stopReviewWatch();
+});
