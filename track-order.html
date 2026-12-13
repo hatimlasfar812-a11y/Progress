@@ -157,7 +157,7 @@
     </div>
   </div>
 
-  <!-- Rating Modal -->
+  <!-- Rating Modal (restaurant + driver, independent) -->
   <div id="ratingModal" class="modal-overlay hidden">
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="ratingTitle">
       <div class="modal-header">
@@ -166,8 +166,28 @@
           <i data-lucide="x"></i>
         </button>
       </div>
+      
+      <div class="rv-tabs hidden" id="rvTabs" role="tablist">
+        <button type="button" class="rv-tab active" data-target="restaurant" role="tab" aria-selected="true">
+          <span class="rv-tab-label">Restaurant</span>
+          <i data-lucide="check" class="rv-tab-check hidden"></i>
+        </button>
+        <button type="button" class="rv-tab" data-target="driver" role="tab" aria-selected="false">
+          <span class="rv-tab-label">Livreur</span>
+          <i data-lucide="check" class="rv-tab-check hidden"></i>
+        </button>
+      </div>
+      
       <div class="modal-body">
-        <p class="modal-question" data-i18n="rate_question">Comment était votre expérience ?</p>
+        <div class="rv-target">
+          <div class="rv-avatar" id="rvAvatar"></div>
+          <div class="rv-target-info">
+            <small id="rvTargetKind"></small>
+            <strong id="rvTargetName"></strong>
+          </div>
+        </div>
+        
+        <p class="modal-question" id="rvQuestion"></p>
         <div class="stars-row" id="starsRow">
           <button type="button" class="star-btn" data-value="1" aria-label="1"><i data-lucide="star"></i></button>
           <button type="button" class="star-btn" data-value="2" aria-label="2"><i data-lucide="star"></i></button>
@@ -175,11 +195,13 @@
           <button type="button" class="star-btn" data-value="4" aria-label="4"><i data-lucide="star"></i></button>
           <button type="button" class="star-btn" data-value="5" aria-label="5"><i data-lucide="star"></i></button>
         </div>
-        <p class="rating-label" id="ratingLabel" data-i18n="rate_choose">Choisir une note</p>
-        <textarea id="ratingComment" data-i18n-placeholder="rate_placeholder" placeholder="Partagez votre expérience (optionnel)" rows="3" maxlength="300"></textarea>
+        <p class="rating-label" id="ratingLabel"></p>
+        <textarea id="ratingComment" rows="3" maxlength="300"></textarea>
+        <p class="rv-done hidden" id="rvDone"></p>
       </div>
+      
       <div class="modal-footer">
-        <button type="button" class="btn-cancel" data-close-rating data-i18n="cancel">Annuler</button>
+        <button type="button" class="btn-cancel" id="rvCloseBtn" data-close-rating>Fermer</button>
         <button type="button" class="btn-save" id="submitRatingBtn">
           <i data-lucide="send"></i>
           <span data-i18n="send">Envoyer</span>
