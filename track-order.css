@@ -577,3 +577,96 @@ body.no-map .bottom-sheet { max-height: calc(100vh - var(--header-h) - 12px); }
 /* ===== RTL Fix ===== */
 [dir="rtl"] .back-btn svg { transform: scaleX(-1); }
 [dir="rtl"] .place-link svg { transform: scaleX(-1); }
+/* ===== Rating sheet: tabs + target (restaurant / driver) ===== */
+.rv-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 12px 20px 0;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface-muted, #F3F4F6);
+}
+.rv-tabs.hidden { display: none; }
+
+.rv-tab {
+  flex: 1;
+  height: 40px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary, #6B7280);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.rv-tab.hidden { display: none; }
+.rv-tab.active {
+  background: var(--surface, #FFFFFF);
+  color: var(--text-primary, #111827);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.rv-tab .rv-tab-check { width: 14px; height: 14px; stroke-width: 2.4; color: var(--primary, #059669); }
+.rv-tab .rv-tab-check.hidden { display: none; }
+
+.rv-target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 16px;
+  border-radius: 14px;
+  background: var(--surface-muted, #F3F4F6);
+}
+.rv-avatar {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--primary-soft, #ECFDF5);
+  color: var(--primary, #059669);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 800;
+  overflow: hidden;
+}
+.rv-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #FFFFFF;
+}
+.rv-target-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rv-target-info small { font-size: 12px; color: var(--text-secondary, #6B7280); }
+.rv-target-info strong {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rv-done {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary, #059669);
+}
+.rv-done.hidden { display: none; }
+
+.stars-row.is-locked .star-btn { pointer-events: none; }
+.star-btn:disabled { opacity: 1; }
+#ratingComment:disabled { opacity: 0.7; }
+.btn-save.hidden { display: none; }
+.btn-cancel.rv-wide { flex: 1; }
